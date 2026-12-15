@@ -1,0 +1,66 @@
+% !TEX program = xelatex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\defaultfontfeatures{Ligatures=TeX}
+\IfFontExistsTF{Source Sans 3}{
+  \setmainfont{Source Sans 3}
+}{
+  \IfFontExistsTF{Lato}{
+    \setmainfont{Lato}
+  }{
+    \setmainfont{Latin Modern Sans}
+  }
+}
+
+\usepackage[margin=0.65in]{geometry}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fontawesome5}
+
+\definecolor{primary}{RGB}{15, 76, 129}
+\definecolor{muted}{RGB}{90, 98, 106}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+
+\titleformat{\section}{\large\bfseries\color{primary}}{}{0em}{}[\color{primary!35}\titlerule]
+\titlespacing{\section}{0pt}{11pt}{5pt}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Deniz Kaya}} \\[4pt]
+  {\color{muted} Platform \& Reliability Engineer \textbar{} İstanbul, Türkiye} \\[4pt]
+  \small
+  \faEnvelope\ \href{mailto:deniz.kaya@example.com}{deniz.kaya@example.com} \quad
+  \faGithub\ \href{https://github.com/example}{github.com/denizkaya} \quad
+  \faGlobe\ \href{https://example.com}{denizkaya.example.com}
+\end{center}
+
+\section*{Özet / Profile}
+Çok dilli dokümantasyon, dağıtık sistemler ve Linux konteyner güvenliği konularında deneyimli platform mühendisi. Türkçe ve uluslararası Unicode karakter kümeleri (İ, ı, Ş, ş, Ğ, ğ, Ü, ü, Ö, ö, Ç, ç, é, ü, ñ) için XeLaTeX ve OpenType tipografi desteği ile hazırlanmıştır.
+
+\section*{Deneyim / Experience}
+\textbf{Bosphorus Cloud — Senior Platform Engineer} \hfill \textit{2023 -- Günümüz}
+\begin{itemize}[leftmargin=1.2em, itemsep=2pt, topsep=2pt]
+  \item İzole Docker ağları ve salt okunur dosya sistemleri üzerinde çalışan çok kiracılı derleme altyapısı tasarladı.
+  \item Reverse proxy ve hız sınırlama katmanlarıyla p99 yanıt sürelerini kararlı hale getirdi.
+\end{itemize}
+
+\textbf{Anatolia Tech — Systems Developer} \hfill \textit{2020 -- 2023}
+\begin{itemize}[leftmargin=1.2em, itemsep=2pt, topsep=2pt]
+  \item Go ve TypeScript tabanlı otomasyon servisleri ile günlük 50.000+ PDF üretim işini yönetti.
+\end{itemize}
+
+\section*{Eğitim / Education}
+\textbf{İstanbul Teknik Üniversitesi — Bilgisayar Mühendisliği (B.Sc.)} \hfill \textit{2016 -- 2020}
+
+\section*{Yetenekler / Skills}
+\textbf{Sistemler:} Linux, Docker, Seccomp/AppArmor, Caddy, Cloudflare \\
+\textbf{Diller:} Go, TypeScript, Shell Scripting, LaTeX (XeLaTeX / pdfLaTeX)
+
+\end{document}

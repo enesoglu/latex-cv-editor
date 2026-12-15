@@ -1,0 +1,60 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+
+\usepackage[margin=0.75in]{geometry}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+
+\titleformat{\section}{\large\bfseries\scshape}{}{0em}{}[\titlerule]
+\titlespacing{\section}{0pt}{10pt}{5pt}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Dr. Samira Patel}} \\[4pt]
+  Postdoctoral Research Fellow in Computational Linguistics \\[2pt]
+  Department of Computer Science, University of Edinburgh \\
+  \href{mailto:samira.patel@example.edu}{samira.patel@example.edu} \textbar{}
+  \href{https://orcid.org/0000-0000-0000-0000}{ORCID: 0000-0000-0000-0000}
+\end{center}
+
+\section*{Research Interests}
+Low-resource machine translation, multilingual document parsing, reproducible NLP evaluation, and efficient inference.
+
+\section*{Education}
+\textbf{Ph.D. in Computer Science}, University of Edinburgh \hfill 2020 -- 2024 \\
+Dissertation: \textit{Cross-Lingual Structural Alignment for Low-Resource Languages}.
+
+\textbf{M.Sc. in Artificial Intelligence}, ETH Z\"urich \hfill 2018 -- 2020
+
+\section*{Selected Publications}
+\begin{enumerate}[leftmargin=1.5em, itemsep=3pt, topsep=2pt]
+  \item \textbf{S. Patel}, M. Chen, and L. Novak. ``Structured Token Pruning for Document Layout Understanding.'' \textit{Proceedings of ACL}, 2025.
+  \item \textbf{S. Patel} and R. Al-Mansoor. ``Benchmarking Morphologically Rich Languages in Compact Transformers.'' \textit{Transactions on NLP}, vol. 12, pp. 44--61, 2024.
+  \item K. Lindqvist and \textbf{S. Patel}. ``Deterministic Evaluation Harnesses for Multilingual Retrieval.'' \textit{EMNLP Findings}, 2023.
+\end{enumerate}
+
+\section*{Teaching Experience}
+\textbf{Guest Lecturer}, Natural Language Understanding (CS-412) \hfill Spring 2025 \\
+\textbf{Teaching Assistant}, Machine Learning Foundations \hfill 2021 -- 2023
+
+\section*{Grants \& Honors}
+\begin{itemize}[leftmargin=1.2em, itemsep=2pt, topsep=2pt]
+  \item European Young Researcher Mobility Grant (2024)
+  \item Best Paper Honorable Mention, ACL Workshop on Document AI (2024)
+\end{itemize}
+
+\end{document}

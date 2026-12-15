@@ -1,0 +1,26 @@
+# Local agent planning & scratch files (never commit)
+planning/
+
+# Environment files
+.env
+app.env
+
+# Build artifacts
+bin/
+*.exe
+*.exe~
+
+# Frontend build & deps
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# TeX artifacts
+*.pdf
+*.aux
+*.log
+*.out
+
+# OS files
+.DS_Store
+Thumbs.db

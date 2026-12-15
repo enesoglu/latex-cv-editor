@@ -1,0 +1,42 @@
+[
+  {
+    "id": "minimal-ats",
+    "name": "Minimal ATS Resume",
+    "description": "Clean single-page ATS-friendly engineering resume using standard LaTeX packages. Fast pdfLaTeX default.",
+    "defaultEngine": "pdflatex",
+    "mainFile": "main.tex",
+    "files": [
+      { "path": "main.tex", "file": "minimal-ats/main.tex" }
+    ]
+  },
+  {
+    "id": "moderncv-classic",
+    "name": "ModernCV Classic",
+    "description": "Classic ModernCV 2.x two-column layout with crisp typography and clean section styling.",
+    "defaultEngine": "pdflatex",
+    "mainFile": "main.tex",
+    "files": [
+      { "path": "main.tex", "file": "moderncv-classic/main.tex" }
+    ]
+  },
+  {
+    "id": "academic-cv",
+    "name": "Academic & Research CV",
+    "description": "Structured curriculum vitae with Education, Publications, Research Experience, Teaching, and Grants.",
+    "defaultEngine": "pdflatex",
+    "mainFile": "main.tex",
+    "files": [
+      { "path": "main.tex", "file": "academic-cv/main.tex" }
+    ]
+  },
+  {
+    "id": "unicode-xelatex",
+    "name": "Unicode Multilingual CV (XeLaTeX)",
+    "description": "UTF-8 OpenType font template with fontspec and Source Sans 3 for Turkish and international characters.",
+    "defaultEngine": "xelatex",
+    "mainFile": "main.tex",
+    "files": [
+      { "path": "main.tex", "file": "unicode-xelatex/main.tex" }
+    ]
+  }
+]

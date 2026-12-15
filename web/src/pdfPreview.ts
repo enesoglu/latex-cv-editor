@@ -1,0 +1,288 @@
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+const STORAGE_ZOOM_KEY = 'latex-cv-editor:pdfZoom';
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 3.0;
+const ZOOM_STEP = 0.2;
+
+type ZoomMode = 'fit' | number;
+
+export class PdfPreview {
+  private container: HTMLElement;
+  private scrollEl: HTMLElement;
+  private pagesEl: HTMLElement;
+  private messageEl: HTMLElement;
+  private zoomLabelEl: HTMLElement;
+  private metaEl: HTMLElement;
+  private downloadBtn: HTMLButtonElement;
+
+  private zoomMode: ZoomMode = 'fit';
+  private lastFitScale = 1.0;
+  private currentLoadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+  private currentDoc: pdfjsLib.PDFDocumentProxy | null = null;
+  private currentPdfBytes: Uint8Array | null = null;
+  private currentFilename = 'cv.pdf';
+  private renderSeq = 0;
+  private resizeTimer: number | null = null;
+  private resizeObserver: ResizeObserver;
+
+  constructor(paneEl: HTMLElement) {
+    this.container = paneEl;
+    this.zoomMode = loadSavedZoom();
+
+    this.container.innerHTML = `
+      <div class="pane-header pdf-header">
+        <span>PDF Preview</span>
+        <div class="pdf-controls">
+          <button class="btn btn-xs" id="pdf-zoom-out" title="Zoom out" type="button">-</button>
+          <span class="pdf-zoom-label" id="pdf-zoom-label">Fit</span>
+          <button class="btn btn-xs" id="pdf-zoom-in" title="Zoom in" type="button">+</button>
+          <button class="btn btn-xs" id="pdf-zoom-fit" title="Fit width" type="button">Fit</button>
+          <button class="btn btn-xs btn-primary" id="pdf-download-btn" title="Download compiled PDF" type="button" disabled>Download PDF</button>
+          <span class="pdf-meta" id="preview-meta">Ready</span>
+        </div>
+      </div>
+      <div class="pdf-scroll" id="pdf-scroll">
+        <div class="preview-placeholder" id="pdf-message">Press Ctrl+S or click Recompile to generate a PDF.</div>
+        <div class="pdf-pages" id="pdf-pages"></div>
+      </div>
+    `;
+
+    this.scrollEl = this.container.querySelector('#pdf-scroll')!;
+    this.pagesEl = this.container.querySelector('#pdf-pages')!;
+    this.messageEl = this.container.querySelector('#pdf-message')!;
+    this.zoomLabelEl = this.container.querySelector('#pdf-zoom-label')!;
+    this.metaEl = this.container.querySelector('#preview-meta')!;
+    this.downloadBtn = this.container.querySelector('#pdf-download-btn') as HTMLButtonElement;
+
+    this.container.querySelector('#pdf-zoom-out')!.addEventListener('click', () => {
+      this.stepZoom(-ZOOM_STEP);
+    });
+    this.container.querySelector('#pdf-zoom-in')!.addEventListener('click', () => {
+      this.stepZoom(ZOOM_STEP);
+    });
+    this.container.querySelector('#pdf-zoom-fit')!.addEventListener('click', () => {
+      this.setZoom('fit');
+    });
+    this.downloadBtn.addEventListener('click', () => {
+      this.downloadCurrentPdf();
+    });
+
+    this.updateZoomLabel();
+
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.zoomMode !== 'fit' || !this.currentDoc) return;
+      if (this.resizeTimer !== null) {
+        window.clearTimeout(this.resizeTimer);
+      }
+      this.resizeTimer = window.setTimeout(() => {
+        this.resizeTimer = null;
+        if (this.currentDoc) {
+          void this.renderDocument(this.currentDoc, true);
+        }
+      }, 120);
+    });
+    this.resizeObserver.observe(this.scrollEl);
+  }
+
+  async renderBytes(bytes: Uint8Array, filename: string, preserveScroll: boolean): Promise<void> {
+    const seq = ++this.renderSeq;
+    const prevTop = preserveScroll ? this.scrollEl.scrollTop : 0;
+    const prevLeft = preserveScroll ? this.scrollEl.scrollLeft : 0;
+
+    this.currentPdfBytes = new Uint8Array(bytes);
+    this.currentFilename = filename.replace(/\.tex$/i, '') + '.pdf';
+    this.downloadBtn.disabled = false;
+
+    if (!preserveScroll) {
+      this.pagesEl.replaceChildren();
+      this.showMessage('Rendering PDF...');
+    }
+
+    try {
+      const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes) });
+      const doc = await loadingTask.promise;
+      if (seq !== this.renderSeq) {
+        void loadingTask.destroy();
+        return;
+      }
+
+      this.disposeCurrentDoc();
+      this.currentLoadingTask = loadingTask;
+      this.currentDoc = doc;
+
+      await this.renderDocumentInternal(doc, seq, prevTop, prevLeft);
+    } catch (err) {
+      if (seq !== this.renderSeq) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      this.pagesEl.replaceChildren();
+      this.metaEl.textContent = 'Error';
+      this.showMessage(`Failed to render PDF: ${msg}`);
+    }
+  }
+
+  hasPdf(): boolean {
+    return this.currentPdfBytes !== null && this.currentPdfBytes.byteLength > 0;
+  }
+
+  downloadCurrentPdf(): void {
+    if (!this.currentPdfBytes) return;
+    const copy = new Uint8Array(this.currentPdfBytes);
+    const blob = new Blob([copy.buffer], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = this.currentFilename || 'cv.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  clear(message = 'Press Ctrl+S or click Recompile to generate a PDF.'): void {
+    this.renderSeq++;
+    this.currentPdfBytes = null;
+    this.downloadBtn.disabled = true;
+    this.disposeCurrentDoc();
+    this.pagesEl.replaceChildren();
+    this.showMessage(message);
+    this.metaEl.textContent = 'Ready';
+  }
+
+  destroy(): void {
+    this.resizeObserver.disconnect();
+    if (this.resizeTimer !== null) {
+      window.clearTimeout(this.resizeTimer);
+    }
+    this.disposeCurrentDoc();
+  }
+
+  private disposeCurrentDoc(): void {
+    if (this.currentLoadingTask) {
+      void this.currentLoadingTask.destroy();
+      this.currentLoadingTask = null;
+    }
+    if (this.currentDoc) {
+      void this.currentDoc.cleanup();
+      this.currentDoc = null;
+    }
+  }
+
+  private stepZoom(delta: number): void {
+    const base = this.zoomMode === 'fit' ? this.lastFitScale : this.zoomMode;
+    const next = clamp(Math.round((base + delta) * 100) / 100, MIN_ZOOM, MAX_ZOOM);
+    this.setZoom(next);
+  }
+
+  private setZoom(mode: ZoomMode): void {
+    this.zoomMode = mode;
+    saveZoom(mode);
+    this.updateZoomLabel();
+    if (this.currentDoc) {
+      void this.renderDocument(this.currentDoc, true);
+    }
+  }
+
+  private updateZoomLabel(): void {
+    this.zoomLabelEl.textContent =
+      this.zoomMode === 'fit' ? 'Fit' : `${Math.round(this.zoomMode * 100)}%`;
+  }
+
+  private showMessage(text: string): void {
+    this.messageEl.textContent = text;
+    this.messageEl.classList.remove('hidden');
+  }
+
+  private hideMessage(): void {
+    this.messageEl.classList.add('hidden');
+  }
+
+  private async renderDocument(doc: pdfjsLib.PDFDocumentProxy, preserveScroll: boolean): Promise<void> {
+    const seq = ++this.renderSeq;
+    const prevTop = preserveScroll ? this.scrollEl.scrollTop : 0;
+    const prevLeft = preserveScroll ? this.scrollEl.scrollLeft : 0;
+    await this.renderDocumentInternal(doc, seq, prevTop, prevLeft);
+  }
+
+  private async renderDocumentInternal(
+    doc: pdfjsLib.PDFDocumentProxy,
+    seq: number,
+    prevTop: number,
+    prevLeft: number,
+  ): Promise<void> {
+    const numPages = doc.numPages;
+    const dpr = Math.max(window.devicePixelRatio || 1, 1);
+    const availableWidth = Math.max(this.scrollEl.clientWidth - 32, 200);
+
+    const fragment = document.createDocumentFragment();
+    for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+      const page = await doc.getPage(pageNum);
+      if (seq !== this.renderSeq) return;
+
+      const baseViewport = page.getViewport({ scale: 1 });
+      const fitScale = clamp(availableWidth / baseViewport.width, MIN_ZOOM, MAX_ZOOM);
+      this.lastFitScale = fitScale;
+      const scale = this.zoomMode === 'fit' ? fitScale : this.zoomMode;
+
+      const cssViewport = page.getViewport({ scale });
+      const renderViewport = page.getViewport({ scale: scale * dpr });
+
+      const wrap = document.createElement('div');
+      wrap.className = 'pdf-page-wrap';
+      wrap.style.width = `${Math.floor(cssViewport.width)}px`;
+      wrap.style.height = `${Math.floor(cssViewport.height)}px`;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(renderViewport.width));
+      canvas.height = Math.max(1, Math.floor(renderViewport.height));
+      canvas.style.width = `${Math.floor(cssViewport.width)}px`;
+      canvas.style.height = `${Math.floor(cssViewport.height)}px`;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Could not get 2D canvas context');
+      }
+
+      await page.render({ canvas, canvasContext: ctx, viewport: renderViewport }).promise;
+      if (seq !== this.renderSeq) return;
+
+      wrap.appendChild(canvas);
+      fragment.appendChild(wrap);
+    }
+
+    if (seq !== this.renderSeq) return;
+    this.hideMessage();
+    this.pagesEl.replaceChildren(fragment);
+    this.metaEl.textContent = numPages === 1 ? '1 page' : `${numPages} pages`;
+
+    this.scrollEl.scrollTop = prevTop;
+    this.scrollEl.scrollLeft = prevLeft;
+    window.requestAnimationFrame(() => {
+      if (seq === this.renderSeq) {
+        this.scrollEl.scrollTop = prevTop;
+        this.scrollEl.scrollLeft = prevLeft;
+      }
+    });
+  }
+}
+
+function loadSavedZoom(): ZoomMode {
+  const raw = localStorage.getItem(STORAGE_ZOOM_KEY);
+  if (!raw || raw === 'fit') return 'fit';
+  const num = Number(raw);
+  if (Number.isFinite(num) && num >= MIN_ZOOM && num <= MAX_ZOOM) {
+    return num;
+  }
+  return 'fit';
+}
+
+function saveZoom(mode: ZoomMode): void {
+  localStorage.setItem(STORAGE_ZOOM_KEY, mode === 'fit' ? 'fit' : String(mode));
+}
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}

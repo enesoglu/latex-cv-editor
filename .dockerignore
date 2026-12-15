@@ -1,0 +1,16 @@
+.git
+planning
+.env
+app.env
+bin
+*.exe
+*.exe~
+web/node_modules
+web/dist/*
+!web/dist/.gitkeep
+*.pdf
+*.aux
+*.log
+*.out
+.DS_Store
+Thumbs.db

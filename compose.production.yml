@@ -1,0 +1,63 @@
+services:
+  worker:
+    image: ghcr.io/enesoglu/latex-cv-editor-worker:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - path: /etc/latex-cv-editor/app.env
+        required: false
+    read_only: true
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 1280m
+    memswap_limit: 1280m
+    cpus: 1.5
+    tmpfs:
+      - /work:rw,noexec,nosuid,nodev,size=256m,mode=1777
+    networks:
+      - jobs
+    healthcheck:
+      test: ["CMD", "/worker", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  api:
+    image: ghcr.io/enesoglu/latex-cv-editor-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - path: /etc/latex-cv-editor/app.env
+        required: false
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    memswap_limit: 256m
+    ports:
+      - "127.0.0.1:${CV_HOST_PORT:-8094}:8080"
+    networks:
+      - edge
+      - jobs
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/api", "-healthcheck"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 10s
+
+networks:
+  edge:
+    driver: bridge
+  jobs:
+    driver: bridge
+    internal: true

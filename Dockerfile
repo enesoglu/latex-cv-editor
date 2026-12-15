@@ -1,0 +1,160 @@
+ARG NODE_IMAGE=node:22-alpine
+ARG GO_IMAGE=golang:1.26.11-alpine3.23
+ARG DISTROLESS_IMAGE=gcr.io/distroless/static-debian12:nonroot
+ARG WORKER_BASE_IMAGE=debian:trixie-slim
+
+# ---------------------------------------------------------------------------
+# Stage 1: Build Vite + TypeScript frontend
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS web-builder
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 2: Build static Go binaries (api & worker)
+# ---------------------------------------------------------------------------
+FROM ${GO_IMAGE} AS go-builder
+WORKDIR /src
+COPY go.mod ./
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+COPY templates/ ./templates/
+COPY web/embed.go ./web/embed.go
+COPY --from=web-builder /src/web/dist ./web/dist
+
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
+ && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/worker ./cmd/worker
+
+# ---------------------------------------------------------------------------
+# Target: api (distroless, non-root, no TeX Live)
+# ---------------------------------------------------------------------------
+FROM ${DISTROLESS_IMAGE} AS api
+COPY --from=go-builder /out/api /api
+EXPOSE 8080
+USER nonroot:nonroot
+ENTRYPOINT ["/api"]
+
+# ---------------------------------------------------------------------------
+# Target: worker (minimal pinned TeX Live 2025 + hardened texmf.cnf)
+# ---------------------------------------------------------------------------
+FROM ${WORKER_BASE_IMAGE} AS worker
+
+ARG TL_YEAR=2025
+ARG TL_REPO=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final
+ARG TL_FALLBACK_REPO=https://texlive.info/historic/systems/texlive/2025/tlnet-final
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PATH="/usr/local/texlive/${TL_YEAR}/bin/x86_64-linux:/usr/local/texlive/${TL_YEAR}/bin/aarch64-linux:${PATH}"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      coreutils \
+      fontconfig \
+      perl \
+      util-linux \
+      wget \
+      xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    mkdir -p /tmp/install-tl; \
+    cd /tmp/install-tl; \
+    if ! wget -q --tries=3 --timeout=30 "${TL_REPO}/install-tl-unx.tar.gz"; then \
+      echo "Primary TL mirror failed, falling back to ${TL_FALLBACK_REPO}"; \
+      TL_ACTIVE_REPO="${TL_FALLBACK_REPO}"; \
+      wget -q --tries=3 --timeout=30 "${TL_ACTIVE_REPO}/install-tl-unx.tar.gz"; \
+    else \
+      TL_ACTIVE_REPO="${TL_REPO}"; \
+    fi; \
+    tar -xzf install-tl-unx.tar.gz --strip-components=1; \
+    printf '%s\n' \
+      "selected_scheme scheme-basic" \
+      "TEXDIR /usr/local/texlive/${TL_YEAR}" \
+      "TEXMFLOCAL /usr/local/texlive/texmf-local" \
+      "TEXMFSYSCONFIG /usr/local/texlive/${TL_YEAR}/texmf-config" \
+      "TEXMFSYSVAR /usr/local/texlive/${TL_YEAR}/texmf-var" \
+      "TEXMFHOME ~/.texmf" \
+      "option_doc 0" \
+      "option_src 0" \
+      "option_sys_bin 0" \
+      "option_sys_info 0" \
+      "option_sys_man 0" \
+      > texlive.profile; \
+    ./install-tl --no-interaction --profile=texlive.profile --repository="${TL_ACTIVE_REPO}"; \
+    ARCH_BIN="$(dirname "$(command -v tlmgr)")"; \
+    ln -sf "${ARCH_BIN}" /usr/local/texlive/bin-active; \
+    "${ARCH_BIN}/tlmgr" option repository "${TL_ACTIVE_REPO}"; \
+    "${ARCH_BIN}/tlmgr" install \
+      xetex \
+      collection-latexrecommended \
+      collection-fontsrecommended \
+      moderncv \
+      fontawesome5 \
+      academicons \
+      arydshln \
+      changepage \
+      colortbl \
+      enumitem \
+      etoolbox \
+      fancyhdr \
+      fontspec \
+      geometry \
+      hyperref \
+      ifmtarg \
+      iftex \
+      lastpage \
+      lato \
+      lm \
+      microtype \
+      multirow \
+      parskip \
+      polyglossia \
+      ragged2e \
+      sourcesanspro \
+      titlesec \
+      tools \
+      xcolor \
+      xifthen \
+      babel-turkish \
+      hyphen-turkish; \
+    "${ARCH_BIN}/fmtutil-sys" --byfmt pdflatex; \
+    "${ARCH_BIN}/fmtutil-sys" --byfmt xelatex; \
+    if [ -f "/usr/local/texlive/${TL_YEAR}/texmf-var/fonts/conf/texlive-fontconfig.conf" ]; then \
+      ln -sf "/usr/local/texlive/${TL_YEAR}/texmf-var/fonts/conf/texlive-fontconfig.conf" /etc/fonts/conf.d/09-texlive.conf; \
+    else \
+      printf '%s\n' \
+        '<?xml version="1.0"?>' \
+        '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">' \
+        '<fontconfig>' \
+        "  <dir>/usr/local/texlive/${TL_YEAR}/texmf-dist/fonts/opentype</dir>" \
+        "  <dir>/usr/local/texlive/${TL_YEAR}/texmf-dist/fonts/truetype</dir>" \
+        '</fontconfig>' \
+        > /etc/fonts/conf.d/09-texlive.conf; \
+    fi; \
+    fc-cache -f; \
+    rm -rf /tmp/install-tl \
+           "/usr/local/texlive/${TL_YEAR}/tlpkg/backups"/* \
+           "/usr/local/texlive/${TL_YEAR}/texmf-dist/doc" \
+           "/usr/local/texlive/${TL_YEAR}/texmf-dist/source"; \
+    apt-get purge -y --auto-remove wget xz-utils; \
+    rm -rf /var/lib/apt/lists/*
+
+# Harden TeX Live engine configuration inside rootfs (read-only at runtime)
+RUN printf '\n%% latex-cv-editor sandbox hardening\nopenin_any = p\nopenout_any = p\nshell_escape = f\nshell_escape_commands = none\nmax_print_line = 1000\n' \
+    >> "/usr/local/texlive/${TL_YEAR}/texmf.cnf"
+
+ENV PATH="/usr/local/texlive/bin-active:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+RUN groupadd -g 10001 texworker \
+ && useradd -u 10001 -g 10001 -M -s /usr/sbin/nologin texworker \
+ && mkdir -p /work \
+ && chown 10001:10001 /work
+
+COPY --from=go-builder /out/worker /worker
+
+EXPOSE 8081
+USER 10001:10001
+ENTRYPOINT ["/worker"]

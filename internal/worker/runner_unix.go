@@ -1,0 +1,52 @@
+//go:build unix
+
+package worker
+
+import (
+	"errors"
+	"os/exec"
+	"syscall"
+)
+
+func configureCmdProcessGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setpgid: true,
+	}
+}
+
+func killCmdProcessGroup(cmd *exec.Cmd) {
+	if cmd != nil && cmd.Process != nil && cmd.Process.Pid > 0 {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+}
+
+func extractMaxRSSKB(cmd *exec.Cmd) int64 {
+	if cmd == nil || cmd.ProcessState == nil {
+		return 0
+	}
+	ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage)
+	if !ok || ru == nil {
+		return 0
+	}
+	// On Linux, ru.Maxrss is reported in kilobytes.
+	return ru.Maxrss
+}
+
+func extractSignalReason(err error) string {
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ProcessState == nil {
+		return ""
+	}
+	ws, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || !ws.Signaled() {
+		return ""
+	}
+	switch ws.Signal() {
+	case syscall.SIGXFSZ:
+		return "fsize_exceeded"
+	case syscall.SIGXCPU, syscall.SIGKILL, syscall.SIGTERM:
+		return "timeout"
+	default:
+		return ""
+	}
+}

@@ -1,0 +1,57 @@
+\documentclass[11pt,a4paper,sans]{moderncv}
+
+\moderncvstyle{classic}
+\moderncvcolor{blue}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+
+\usepackage[scale=0.82]{geometry}
+
+\name{Jordan}{Taylor}
+\title{Full-Stack Software Engineer}
+\address{120 Market Street}{San Francisco, CA 94105}{USA}
+\phone[mobile]{+1~(555)~010~2040}
+\email{jordan.taylor@example.com}
+\homepage{jordantaylor.example.dev}
+\social[github]{jordantaylor}
+\social[linkedin]{jordantaylor}
+
+\begin{document}
+\makecvtitle
+
+\section{Profile}
+\cvitem{}{Product-focused engineer specializing in browser-based developer tools, local-first web applications, and Go microservices.}
+
+\section{Experience}
+\cventry{2023--Present}{Lead Frontend Engineer}{Helios Studio}{Remote}{}{
+\begin{itemize}
+  \item Built an offline-first browser editor backed by IndexedDB and WebAssembly PDF rendering.
+  \item Designed accessible keyboard-first workflows and instant visual diagnostics.
+\end{itemize}}
+
+\cventry{2020--2023}{Software Engineer}{Beacon Web Platform}{Seattle, WA}{}{
+\begin{itemize}
+  \item Developed REST APIs and background job orchestrators in Go with comprehensive integration tests.
+  \item Improved build artifact caching, cutting CI feedback time from 11 minutes to 3 minutes.
+\end{itemize}}
+
+\section{Education}
+\cventry{2016--2020}{B.S. in Computer Engineering}{University of Washington}{Seattle, WA}{}{Graduated with Honors}
+
+\section{Technical Skills}
+\cvitem{Backend}{Go, REST APIs, Linux, Docker, PostgreSQL}
+\cvitem{Frontend}{TypeScript, CodeMirror, PDF.js, CSS Grid/Flexbox}
+\cvitem{Tooling}{GitHub Actions, Vite, Vitest, Make}
+
+\section{Languages}
+\cvitemwithcomment{English}{Native}{}
+\cvitemwithcomment{Spanish}{Professional working proficiency}{}
+
+\end{document}

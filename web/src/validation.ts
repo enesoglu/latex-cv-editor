@@ -1,0 +1,67 @@
+export const MAX_REQUEST_BYTES = 10 * 1024 * 1024;
+export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
+export const MAX_FILES = 50;
+export const MAX_PATH_DEPTH = 4;
+
+const TEXT_EXTENSIONS = new Set(['.tex', '.cls', '.sty', '.bib']);
+const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.pdf']);
+
+export function getExtension(path: string): string {
+  const idx = path.lastIndexOf('.');
+  const slash = path.lastIndexOf('/');
+  if (idx <= slash || idx === -1) return '';
+  return path.slice(idx).toLowerCase();
+}
+
+export function isTextFile(path: string): boolean {
+  return TEXT_EXTENSIONS.has(getExtension(path));
+}
+
+export function isBinaryAsset(path: string): boolean {
+  return BINARY_EXTENSIONS.has(getExtension(path));
+}
+
+export function validateRelativePath(rel: string): string | null {
+  if (!rel) return 'File path must not be empty.';
+  if (rel.includes('\0')) return 'File path contains invalid null byte.';
+  if (rel.includes('\\')) return 'Use forward slashes (/) in file paths.';
+  if (rel.includes(':')) return 'File path must not contain colons.';
+  if (rel.startsWith('/') || rel.endsWith('/')) {
+    return 'File path must be relative without leading or trailing slash.';
+  }
+  if (rel.includes('//')) return 'File path must not contain empty segments.';
+
+  const segments = rel.split('/');
+  if (segments.length > MAX_PATH_DEPTH) {
+    return `Path depth (${segments.length}) exceeds maximum (${MAX_PATH_DEPTH}).`;
+  }
+  for (const seg of segments) {
+    if (!seg || seg === '.' || seg === '..' || seg.includes('..')) {
+      return `Unsafe path segment "${seg}".`;
+    }
+    if (seg.startsWith('.')) {
+      return `Dotfiles and hidden folders are not allowed ("${seg}").`;
+    }
+  }
+
+  const ext = getExtension(rel);
+  if (!ext || (!TEXT_EXTENSIONS.has(ext) && !BINARY_EXTENSIONS.has(ext))) {
+    return `Unsupported extension "${ext || '(none)'}". Allowed: .tex, .cls, .sty, .bib, .png, .jpg, .jpeg, .pdf.`;
+  }
+  return null;
+}
+
+export function validateMainTexPath(path: string): string | null {
+  const err = validateRelativePath(path);
+  if (err) return err;
+  if (getExtension(path) !== '.tex') {
+    return 'Main file must have a .tex extension.';
+  }
+  return null;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
