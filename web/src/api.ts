@@ -1,4 +1,5 @@
 import type { LatexEngine, ProjectRecord } from './storage';
+import { parseRetryAfterSec } from './compileCooldown';
 
 export interface TemplateFile {
   path: string;
@@ -84,8 +85,7 @@ export async function compileProject(project: ProjectRecord): Promise<CompileRes
   });
 
   if (!res.ok) {
-    const retryRaw = res.headers.get('Retry-After');
-    const retrySec = retryRaw ? Number(retryRaw) : undefined;
+    const retrySec = parseRetryAfterSec(res.headers.get('Retry-After'));
     let msg = `HTTP ${res.status} ${res.statusText}`;
     try {
       const data = (await res.json()) as { error?: string };
@@ -93,7 +93,7 @@ export async function compileProject(project: ProjectRecord): Promise<CompileRes
     } catch {
       // ignore non-JSON error body
     }
-    throw new ApiError(msg, res.status, Number.isFinite(retrySec) ? retrySec : undefined);
+    throw new ApiError(msg, res.status, retrySec);
   }
 
   return (await res.json()) as CompileResult;

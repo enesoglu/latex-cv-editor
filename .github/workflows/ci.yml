@@ -27,6 +27,7 @@ jobs:
           cd web
           npm ci
           npm run build
+          npm test
 
       - uses: actions/setup-go@v5
         with:

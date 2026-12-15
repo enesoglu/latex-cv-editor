@@ -7,6 +7,7 @@ import {
   type CompileResult,
   type TemplateInfo,
 } from './api';
+import { CompileCooldown } from './compileCooldown';
 import { LatexEditor } from './editor';
 import { ErrorPanel } from './errorPanel';
 import { PdfPreview } from './pdfPreview';
@@ -222,6 +223,30 @@ initSplitters({
 
 let saveTimer: number | null = null;
 
+const compileCooldown = new CompileCooldown({
+  onUpdate: () => {
+    updateButtons();
+  },
+  onRetryReady: () => {
+    void triggerCompile();
+  },
+});
+
+function handleSaveShortcut(): void {
+  if (!state.activeProject) return;
+  compileCooldown.handleSaveShortcut(
+    () => {
+      const rem = compileCooldown.remainingSeconds();
+      void flushPendingSave().then(() => {
+        setStatus(`Saved locally (retry compile in ${rem}s)`);
+      });
+    },
+    () => {
+      void triggerCompile();
+    },
+  );
+}
+
 const editor = new LatexEditor({
   parent: editorHost,
   onChange: (content) => {
@@ -240,7 +265,7 @@ const editor = new LatexEditor({
     scheduleProjectSave(proj);
   },
   onSave: () => {
-    void triggerCompile();
+    handleSaveShortcut();
   },
 });
 
@@ -292,8 +317,8 @@ function updateButtons(): void {
   const proj = state.activeProject;
   const activeFile = proj?.files.find((f) => f.path === state.activeFilePath) ?? null;
 
-  recompileBtn.disabled = !proj || state.compiling;
-  recompileBtn.textContent = state.compiling ? 'Compiling...' : 'Recompile';
+  recompileBtn.disabled = !proj || state.compiling || compileCooldown.isActive();
+  recompileBtn.textContent = compileCooldown.formatRecompileLabel(state.compiling);
   exportZipBtn.disabled = !proj;
   renameProjectBtn.disabled = !proj;
   duplicateProjectBtn.disabled = !proj;
@@ -544,6 +569,10 @@ function updateCompileStatus(res: CompileResult): void {
 async function triggerCompile(): Promise<void> {
   if (!state.activeProject) return;
 
+  if (compileCooldown.deferCompileIfActive()) {
+    return;
+  }
+
   if (state.compiling) {
     state.compileQueued = true;
     return;
@@ -560,13 +589,12 @@ async function triggerCompile(): Promise<void> {
       break;
     }
 
-    await flushPendingSave();
-
     state.compiling = true;
     updateButtons();
     setStatus(`Compiling ${proj.mainFile} with ${proj.engine}...`);
 
     try {
+      await flushPendingSave();
       const res = await compileProject(proj);
       if (state.activeProject?.id !== proj.id) {
         continue;
@@ -582,7 +610,22 @@ async function triggerCompile(): Promise<void> {
       }
     } catch (err) {
       if (err instanceof ApiError) {
-        const retryHint = err.retryAfterSec ? ` (retry in ${err.retryAfterSec}s)` : '';
+        const hadQueued = state.compileQueued;
+        const enteredCooldown = compileCooldown.handleErrorResponse(
+          err.status,
+          err.retryAfterSec,
+          hadQueued,
+        );
+        if (enteredCooldown) {
+          state.compileQueued = false;
+        }
+        const displayRetrySec = enteredCooldown
+          ? compileCooldown.remainingSeconds()
+          : err.retryAfterSec;
+        const retryHint =
+          displayRetrySec && !/retry in \d+s/i.test(err.message)
+            ? ` (retry in ${displayRetrySec}s)`
+            : '';
         const msg = `${err.message}${retryHint}`;
         setStatus(msg, 'error');
         errorPanel.showServerError(msg);
@@ -597,7 +640,7 @@ async function triggerCompile(): Promise<void> {
       state.compiling = false;
       updateButtons();
     }
-  } while (state.compileQueued);
+  } while (state.compileQueued && !compileCooldown.isActive());
 }
 
 function openTemplateModal(): void {
@@ -1021,9 +1064,10 @@ openLogBtn.addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
-    void triggerCompile();
+    handleSaveShortcut();
   }
 });
 
