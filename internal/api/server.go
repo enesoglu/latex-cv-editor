@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"mime"
 	"net/http"
 	"os"
@@ -25,6 +26,8 @@ import (
 	webui "github.com/enesoglu/latex-cv-editor/web"
 )
 
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 func init() {
 	_ = mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
@@ -37,6 +40,8 @@ type Server struct {
 	cfg        Config
 	logger     *slog.Logger
 	ipHasher   *logging.IPHasher
+	ipConc     *IPConcurrencyLimiter
+	cpuBudget  *CPUBudgetLimiter
 	limiter    *RateLimiter
 	gate       *CompileGate
 	httpClient *http.Client
@@ -54,13 +59,15 @@ func NewServer(cfg Config, logger *slog.Logger) (*Server, error) {
 	}
 
 	s := &Server{
-		cfg:      cfg,
-		logger:   logger,
-		ipHasher: logging.NewIPHasher(),
-		limiter:  NewRateLimiter(cfg.RateLimitPerMin, cfg.RateLimitBurst, cfg.RateLimitPerHour),
-		gate:     NewCompileGate(cfg.MaxConcurrent, cfg.MaxQueue, cfg.QueueWaitTimeout),
+		cfg:       cfg,
+		logger:    logger,
+		ipHasher:  logging.NewIPHasher(),
+		ipConc:    NewIPConcurrencyLimiter(cfg.MaxConcurrentPerIP),
+		cpuBudget: NewCPUBudgetLimiter(cfg.CPUBudget, cfg.CPUBudgetWindow),
+		limiter:   NewRateLimiter(cfg.RateLimitPerMin, cfg.RateLimitBurst, cfg.RateLimitPerHour),
+		gate:      NewCompileGate(cfg.MaxConcurrent, cfg.MaxQueue, cfg.QueueWaitTimeout),
 		httpClient: &http.Client{
-			Timeout: 45 * time.Second,
+			Timeout: 38 * time.Second,
 		},
 		mux:       http.NewServeMux(),
 		now:       time.Now,
@@ -70,9 +77,10 @@ func NewServer(cfg Config, logger *slog.Logger) (*Server, error) {
 	return s, nil
 }
 
-// Handler returns the HTTP handler wrapped with baseline security headers.
+// Handler returns the HTTP handler wrapped with security headers.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -106,12 +114,33 @@ func (s *Server) handleCompile(w http.ResponseWriter, r *http.Request) {
 	clientIP := ResolveClientIP(r, s.cfg.ClientIPHeader, s.cfg.TrustedProxyCIDRs)
 	ipHash := s.ipHasher.Hash(clientIP)
 
+	// 1. Per-IP concurrency = 1 (reject immediately with 429, do not queue)
+	releaseIP, concOK := s.ipConc.TryAcquire(clientIP)
+	if !concOK {
+		w.Header().Set("Retry-After", "5")
+		if s.logger != nil {
+			s.logger.Warn("compile_ip_concurrent_limit", "ip_hash", ipHash)
+		}
+		writeJSONError(w, http.StatusTooManyRequests, "a compile is already in progress for your IP; please wait before retrying")
+		return
+	}
+	defer releaseIP()
+
+	// 2. Per-IP rolling CPU budget (e.g. 60 CPU-seconds per 10 min)
+	if budgetOK, budgetRetry := s.cpuBudget.Allow(clientIP); !budgetOK {
+		secs := ceilSeconds(budgetRetry)
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		if s.logger != nil {
+			s.logger.Warn("compile_cpu_budget_exceeded", "ip_hash", ipHash, "retry_after_sec", secs)
+		}
+		writeJSONError(w, http.StatusTooManyRequests, fmt.Sprintf("CPU budget exceeded; retry in %ds", secs))
+		return
+	}
+
+	// 3. Per-IP request rate limit (6/min burst 3, 60/hour)
 	allowed, retryAfter := s.limiter.Allow(clientIP)
 	if !allowed {
-		secs := int(retryAfter.Seconds())
-		if secs < 1 {
-			secs = 1
-		}
+		secs := ceilSeconds(retryAfter)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		if s.logger != nil {
 			s.logger.Warn("compile_rate_limited", "ip_hash", ipHash, "retry_after_sec", secs)
@@ -161,7 +190,7 @@ func (s *Server) handleCompile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	workerCtx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	workerCtx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
 
 	workerReq, err := http.NewRequestWithContext(workerCtx, http.MethodPost, s.cfg.WorkerURL+"/compile", bytes.NewReader(body))
@@ -174,8 +203,10 @@ func (s *Server) handleCompile(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	workerResp, err := s.httpClient.Do(workerReq)
 	if err != nil {
+		elapsed := time.Since(start)
+		s.cpuBudget.Record(clientIP, elapsed)
 		if s.logger != nil {
-			s.logger.Error("worker_request_failed", "job_id", jobID, "ip_hash", ipHash, "engine", req.Engine, "duration_ms", time.Since(start).Milliseconds(), "error", err.Error())
+			s.logger.Error("worker_request_failed", "job_id", jobID, "ip_hash", ipHash, "engine", req.Engine, "duration_ms", elapsed.Milliseconds(), "error", err.Error())
 		}
 		writeJSONError(w, http.StatusBadGateway, "compiler worker unavailable")
 		return
@@ -205,14 +236,34 @@ func (s *Server) handleCompile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cpuCharged := time.Duration(compileRes.CPUMs) * time.Millisecond
+	if cpuCharged <= 0 && compileRes.DurationMs > 0 {
+		cpuCharged = time.Duration(compileRes.DurationMs) * time.Millisecond
+	}
+	s.cpuBudget.Record(clientIP, cpuCharged)
+
 	if s.logger != nil {
+		if compileRes.RlimitType != "" {
+			s.logger.Warn("compile_rlimit_kill",
+				"job_id", jobID,
+				"ip_hash", ipHash,
+				"engine", compileRes.Engine,
+				"exit_reason", compileRes.ExitReason,
+				"rlimit_type", compileRes.RlimitType,
+				"duration_ms", compileRes.DurationMs,
+				"cpu_ms", compileRes.CPUMs,
+				"peak_rss_kb", compileRes.PeakRSSKB,
+			)
+		}
 		s.logger.Info("compile_completed",
 			"job_id", jobID,
 			"ip_hash", ipHash,
 			"engine", compileRes.Engine,
 			"ok", compileRes.OK,
 			"exit_reason", compileRes.ExitReason,
+			"rlimit_type", compileRes.RlimitType,
 			"duration_ms", compileRes.DurationMs,
+			"cpu_ms", compileRes.CPUMs,
 			"pages", compileRes.Pages,
 			"passes", compileRes.Passes,
 			"peak_rss_kb", compileRes.PeakRSSKB,
@@ -222,6 +273,14 @@ func (s *Server) handleCompile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, compileRes)
+}
+
+func ceilSeconds(d time.Duration) int {
+	secs := int(math.Ceil(d.Seconds()))
+	if secs < 1 {
+		return 1
+	}
+	return secs
 }
 
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {

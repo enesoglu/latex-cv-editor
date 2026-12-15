@@ -40,10 +40,12 @@ type CompileResponse struct {
 	JobID      string         `json:"jobId"`
 	Engine     string         `json:"engine"`
 	DurationMs int64          `json:"durationMs"`
+	CPUMs      int64          `json:"cpuMs"`
 	Pages      int            `json:"pages"`
 	Passes     int            `json:"passes"`
 	PeakRSSKB  int64          `json:"peakRssKb"`
 	ExitReason string         `json:"exitReason"`
+	RlimitType string         `json:"rlimitType,omitempty"`
 	Errors     []CompileError `json:"errors"`
 	LogTail    string         `json:"logTail"`
 	FullLog    string         `json:"fullLog,omitempty"`

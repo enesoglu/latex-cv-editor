@@ -16,6 +16,10 @@ func extractMaxRSSKB(_ *exec.Cmd) int64 {
 	return 0
 }
 
-func extractSignalReason(_ error) string {
+func extractCPUMs(_ *exec.Cmd) int64 {
+	return 0
+}
+
+func extractTermSignalKind(_ error) string {
 	return ""
 }

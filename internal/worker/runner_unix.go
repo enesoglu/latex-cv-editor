@@ -32,7 +32,20 @@ func extractMaxRSSKB(cmd *exec.Cmd) int64 {
 	return ru.Maxrss
 }
 
-func extractSignalReason(err error) string {
+func extractCPUMs(cmd *exec.Cmd) int64 {
+	if cmd == nil || cmd.ProcessState == nil {
+		return 0
+	}
+	ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage)
+	if !ok || ru == nil {
+		return 0
+	}
+	userMs := int64(ru.Utime.Sec)*1000 + int64(ru.Utime.Usec)/1000
+	sysMs := int64(ru.Stime.Sec)*1000 + int64(ru.Stime.Usec)/1000
+	return userMs + sysMs
+}
+
+func extractTermSignalKind(err error) string {
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ProcessState == nil {
 		return ""
@@ -42,10 +55,16 @@ func extractSignalReason(err error) string {
 		return ""
 	}
 	switch ws.Signal() {
+	case syscall.SIGXCPU:
+		return "sigxcpu"
 	case syscall.SIGXFSZ:
-		return "fsize_exceeded"
-	case syscall.SIGXCPU, syscall.SIGKILL, syscall.SIGTERM:
-		return "timeout"
+		return "sigxfsz"
+	case syscall.SIGKILL:
+		return "sigkill"
+	case syscall.SIGTERM:
+		return "sigterm"
+	case syscall.SIGABRT, syscall.SIGSEGV, syscall.SIGBUS:
+		return "sigabort"
 	default:
 		return ""
 	}

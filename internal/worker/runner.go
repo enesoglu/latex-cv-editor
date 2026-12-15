@@ -141,8 +141,11 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	var combinedOutput bytes.Buffer
 	var lastExitCode int
 	var lastErr error
-	var timedOut bool
+	var wallTimedOut bool
 	var peakRSSKB int64
+	var totalCPUMs int64
+	var lastPassCPUMs int64
+	var lastPassCPUBudgetSec = r.cfg.PrlimitCPUSec
 	passes := 0
 
 	mainSubdir := path.Dir(req.MainFile)
@@ -156,8 +159,8 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	for pass := 1; pass <= r.cfg.MaxPasses; pass++ {
 		passes = pass
 		remaining := time.Until(start.Add(r.cfg.CompileTimeout))
-		if remaining <= 2*time.Second {
-			timedOut = true
+		if remaining < 1*time.Second {
+			wallTimedOut = true
 			break
 		}
 
@@ -165,11 +168,18 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 		if passTimeout < 1 {
 			passTimeout = 1
 		}
+		passCPUSec := r.cfg.PrlimitCPUSec - int(totalCPUMs/1000)
+		if passCPUSec < 1 {
+			passCPUSec = 1
+		}
+		lastPassCPUBudgetSec = passCPUSec
 
-		out, exitCode, rssKB, passTimedOut, err := r.runPass(jobCtx, srcDir, homeDir, texmfVarDir, req.Engine, req.MainFile, mainSubdir, passTimeout)
+		out, exitCode, rssKB, cpuMs, passWallTimedOut, err := r.runPass(jobCtx, srcDir, homeDir, texmfVarDir, req.Engine, req.MainFile, mainSubdir, passTimeout, passCPUSec)
 		if rssKB > peakRSSKB {
 			peakRSSKB = rssKB
 		}
+		totalCPUMs += cpuMs
+		lastPassCPUMs = cpuMs
 		if len(out) > 0 {
 			if combinedOutput.Len() > 0 {
 				combinedOutput.WriteString("\n")
@@ -179,8 +189,8 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 		}
 		lastExitCode = exitCode
 		lastErr = err
-		if passTimedOut {
-			timedOut = true
+		if passWallTimedOut {
+			wallTimedOut = true
 			break
 		}
 
@@ -208,27 +218,42 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	errs := logparse.ParseErrors(logText)
 	pages := logparse.ParsePages(logText)
 
-	exitReason := classifyExitReason(timedOut, lastExitCode, lastErr)
-	if timedOut && len(errs) == 0 {
-		errs = append(errs, protocol.CompileError{
-			Line:    0,
-			Message: fmt.Sprintf("compilation timed out after %s", r.cfg.CompileTimeout),
-		})
-	} else if exitReason == "fsize_exceeded" && len(errs) == 0 {
-		errs = append(errs, protocol.CompileError{
-			Line:    0,
-			Message: fmt.Sprintf("compilation exceeded output file size limit (%d MiB)", r.cfg.PrlimitFSize>>20),
-		})
-	} else if lastErr != nil && len(errs) == 0 {
-		errs = append(errs, protocol.CompileError{
-			Line:    0,
-			Message: firstErrorLine(combinedOutput.String(), lastErr.Error()),
-		})
+	exitReason, rlimitType := classifyOutcome(wallTimedOut, lastExitCode, lastErr, lastPassCPUMs, lastPassCPUBudgetSec, logText+"\n"+combinedOutput.String())
+	if len(errs) == 0 {
+		switch exitReason {
+		case "cpu_limit":
+			errs = append(errs, protocol.CompileError{
+				Line:    0,
+				Message: fmt.Sprintf("compilation exceeded CPU limit (%ds)", r.cfg.PrlimitCPUSec),
+			})
+		case "wall_timeout":
+			errs = append(errs, protocol.CompileError{
+				Line:    0,
+				Message: fmt.Sprintf("compilation exceeded wall timeout (%s)", r.cfg.CompileTimeout),
+			})
+		case "fsize_exceeded":
+			errs = append(errs, protocol.CompileError{
+				Line:    0,
+				Message: fmt.Sprintf("compilation exceeded output file size limit (%d MiB)", r.cfg.PrlimitFSize>>20),
+			})
+		case "as_limit":
+			errs = append(errs, protocol.CompileError{
+				Line:    0,
+				Message: fmt.Sprintf("compilation exceeded address space limit (%d MiB)", r.cfg.PrlimitASBytes>>20),
+			})
+		default:
+			if lastErr != nil {
+				errs = append(errs, protocol.CompileError{
+					Line:    0,
+					Message: firstErrorLine(combinedOutput.String(), lastErr.Error()),
+				})
+			}
+		}
 	}
 
 	pdfPath := filepath.Join(srcDir, filepath.FromSlash(pdfRel))
 	var pdfBytes []byte
-	if !timedOut && exitReason == "ok" {
+	if rlimitType == "" && exitReason == "ok" {
 		data, pdfErr := readSafeRegularPDF(srcDir, pdfPath, r.cfg.MaxPDFBytes)
 		if pdfErr != nil {
 			if errors.Is(pdfErr, protocol.ErrPayloadTooLarge) {
@@ -253,10 +278,12 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 
 	resp.OK = ok
 	resp.DurationMs = time.Since(start).Milliseconds()
+	resp.CPUMs = totalCPUMs
 	resp.Pages = pages
 	resp.Passes = passes
 	resp.PeakRSSKB = peakRSSKB
 	resp.ExitReason = exitReason
+	resp.RlimitType = rlimitType
 	resp.Errors = errs
 	resp.LogTail = logparse.TailLines(logText, 80, 16384)
 	if !ok {
@@ -264,12 +291,28 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	}
 
 	if r.logger != nil {
+		if rlimitType != "" {
+			r.logger.Warn("rlimit_kill",
+				"job_id", jobID,
+				"engine", req.Engine,
+				"exit_reason", exitReason,
+				"rlimit_type", rlimitType,
+				"duration_ms", resp.DurationMs,
+				"cpu_ms", totalCPUMs,
+				"peak_rss_kb", peakRSSKB,
+				"prlimit_as_mb", r.cfg.PrlimitASBytes>>20,
+				"prlimit_cpu_sec", r.cfg.PrlimitCPUSec,
+				"prlimit_fsize_mb", r.cfg.PrlimitFSize>>20,
+			)
+		}
 		r.logger.Info("compile_job",
 			"job_id", jobID,
 			"engine", req.Engine,
 			"ok", resp.OK,
 			"exit_reason", resp.ExitReason,
+			"rlimit_type", resp.RlimitType,
 			"duration_ms", resp.DurationMs,
+			"cpu_ms", resp.CPUMs,
 			"passes", resp.Passes,
 			"pages", resp.Pages,
 			"peak_rss_kb", resp.PeakRSSKB,
@@ -290,7 +333,8 @@ func (r *Runner) runPass(
 	mainFile string,
 	mainSubdir string,
 	timeoutSec int,
-) ([]byte, int, int64, bool, error) {
+	cpuSec int,
+) ([]byte, int, int64, int64, bool, error) {
 	texArgs := []string{
 		"-interaction=nonstopmode",
 		"-no-shell-escape",
@@ -300,7 +344,7 @@ func (r *Runner) runPass(
 	}
 	texArgs = append(texArgs, mainFile)
 
-	cmdName, cmdArgs := r.buildSandboxedCommand(engine, texArgs, timeoutSec)
+	cmdName, cmdArgs := r.buildSandboxedCommand(engine, texArgs, timeoutSec, cpuSec)
 	cmd := exec.Command(cmdName, cmdArgs...)
 	cmd.Dir = srcDir
 	cmd.Env = cleanTexEnv(homeDir, texmfVarDir)
@@ -312,7 +356,7 @@ func (r *Runner) runPass(
 	cmd.Stderr = &outBuf
 
 	if err := cmd.Start(); err != nil {
-		return nil, -1, 0, false, err
+		return nil, -1, 0, 0, false, err
 	}
 
 	doneCh := make(chan error, 1)
@@ -321,18 +365,19 @@ func (r *Runner) runPass(
 	}()
 
 	var waitErr error
-	var timedOut bool
+	var wallTimedOut bool
 	select {
 	case waitErr = <-doneCh:
 		// Ensure no stray background process remains in the process group.
 		killCmdProcessGroup(cmd)
 	case <-ctx.Done():
-		timedOut = true
+		wallTimedOut = true
 		killCmdProcessGroup(cmd)
 		waitErr = <-doneCh
 	}
 
 	rssKB := extractMaxRSSKB(cmd)
+	cpuMs := extractCPUMs(cmd)
 	exitCode := 0
 	if waitErr != nil {
 		var exitErr *exec.ExitError
@@ -342,26 +387,28 @@ func (r *Runner) runPass(
 			exitCode = -1
 		}
 	}
-	if exitCode == 124 || exitCode == 137 || exitCode == 152 {
-		if exitCode == 124 || exitCode == 152 {
-			timedOut = true
-		}
+	if exitCode == 124 {
+		wallTimedOut = true
 	}
-	return outBuf.buf.Bytes(), exitCode, rssKB, timedOut, waitErr
+	return outBuf.buf.Bytes(), exitCode, rssKB, cpuMs, wallTimedOut, waitErr
 }
 
-func (r *Runner) buildSandboxedCommand(engine string, texArgs []string, timeoutSec int) (string, []string) {
+func (r *Runner) buildSandboxedCommand(engine string, texArgs []string, timeoutSec int, cpuSec int) (string, []string) {
 	graceSec := int(r.cfg.KillGrace.Seconds())
 	if graceSec < 1 {
 		graceSec = 5
 	}
+	if cpuSec < 1 {
+		cpuSec = 1
+	}
+	cpuArg := fmt.Sprintf("%d:%d", cpuSec, cpuSec+1)
 
 	args := []string{
 		"-k", strconv.Itoa(graceSec),
 		strconv.Itoa(timeoutSec),
 		"prlimit",
 		"--as=" + strconv.FormatInt(r.cfg.PrlimitASBytes, 10),
-		"--cpu=" + strconv.Itoa(r.cfg.PrlimitCPUSec),
+		"--cpu=" + cpuArg,
 		"--fsize=" + strconv.FormatInt(r.cfg.PrlimitFSize, 10),
 		"--nproc=" + strconv.Itoa(r.cfg.PrlimitNProc),
 		"--",
@@ -390,20 +437,45 @@ func cleanTexEnv(homeDir, texmfVarDir string) []string {
 	}
 }
 
-func classifyExitReason(timedOut bool, exitCode int, err error) string {
-	if timedOut || exitCode == 124 || exitCode == 152 {
-		return "timeout"
+func classifyOutcome(wallTimedOut bool, exitCode int, err error, passCPUMs int64, passCPUSec int, outputText string) (string, string) {
+	sigKind := extractTermSignalKind(err)
+	if exitCode == 152 || sigKind == "sigxcpu" {
+		return "cpu_limit", "cpu"
 	}
-	if exitCode == 153 { // 128 + SIGXFSZ (25)
-		return "fsize_exceeded"
+	if exitCode == 153 || sigKind == "sigxfsz" {
+		return "fsize_exceeded", "fsize"
 	}
-	if sigReason := extractSignalReason(err); sigReason != "" {
-		return sigReason
+	if wallTimedOut || exitCode == 124 {
+		return "wall_timeout", "wall"
+	}
+	if exitCode == 137 || sigKind == "sigkill" {
+		if passCPUSec > 0 && passCPUMs >= int64(passCPUSec)*1000-250 {
+			return "cpu_limit", "cpu"
+		}
+		if hasASLimitHint(outputText) {
+			return "as_limit", "as"
+		}
+		return "wall_timeout", "wall"
+	}
+	if (err != nil || exitCode != 0) && hasASLimitHint(outputText) {
+		return "as_limit", "as"
+	}
+	if sigKind == "sigterm" {
+		return "wall_timeout", "wall"
 	}
 	if err != nil || exitCode != 0 {
-		return "compile_error"
+		return "compile_error", ""
 	}
-	return "ok"
+	return "ok", ""
+}
+
+func hasASLimitHint(output string) bool {
+	lower := strings.ToLower(output)
+	return strings.Contains(lower, "cannot allocate memory") ||
+		strings.Contains(lower, "out of memory") ||
+		strings.Contains(lower, "memory exhausted") ||
+		strings.Contains(lower, "bad_alloc") ||
+		strings.Contains(lower, "failed to allocate")
 }
 
 func readSafeRegularPDF(srcDir, pdfPath string, maxPDFBytes int64) ([]byte, error) {

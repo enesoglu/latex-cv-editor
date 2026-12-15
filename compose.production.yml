@@ -58,6 +58,14 @@ services:
 networks:
   edge:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${CV_EDGE_SUBNET:-172.30.94.0/24}
+          gateway: ${CV_EDGE_GATEWAY:-172.30.94.1}
   jobs:
     driver: bridge
     internal: true
+    ipam:
+      config:
+        - subnet: ${CV_JOBS_SUBNET:-172.30.95.0/24}
+          gateway: ${CV_JOBS_GATEWAY:-172.30.95.1}

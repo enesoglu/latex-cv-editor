@@ -33,10 +33,10 @@ func LoadConfigFromEnv() Config {
 	return Config{
 		ListenAddr:      envString("WORKER_LISTEN_ADDR", ":8081"),
 		WorkDir:         envString("WORK_DIR", "/work"),
-		CompileTimeout:  time.Duration(envInt("COMPILE_TIMEOUT_SEC", 30)) * time.Second,
+		CompileTimeout:  time.Duration(envInt("COMPILE_TIMEOUT_SEC", 25)) * time.Second,
 		KillGrace:       time.Duration(envInt("COMPILE_KILL_GRACE_SEC", 5)) * time.Second,
 		PrlimitASBytes:  int64(envInt("PRLIMIT_AS_MB", 512)) << 20,
-		PrlimitCPUSec:   envInt("PRLIMIT_CPU_SEC", 20),
+		PrlimitCPUSec:   envInt("PRLIMIT_CPU_SEC", 12),
 		PrlimitFSize:    int64(envInt("PRLIMIT_FSIZE_MB", 50)) << 20,
 		PrlimitNProc:    envInt("PRLIMIT_NPROC", 64),
 		MaxPasses:       clampInt(envInt("MAX_PASSES", 2), 1, 2),

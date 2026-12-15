@@ -7,8 +7,6 @@ services:
     env_file:
       - path: app.env
         required: false
-    environment:
-      TRUSTED_PROXY_CIDRS: "127.0.0.1/8,::1/128,172.16.0.0/12"
     read_only: true
     user: "10001:10001"
     cap_drop:
@@ -39,7 +37,7 @@ services:
       - path: app.env
         required: false
     environment:
-      TRUSTED_PROXY_CIDRS: "127.0.0.1/8,::1/128,172.16.0.0/12"
+      TRUSTED_PROXY_CIDRS: "127.0.0.1/8,::1/128,${CV_EDGE_GATEWAY:-172.30.94.1}/32"
     read_only: true
     cap_drop:
       - ALL
@@ -66,6 +64,14 @@ services:
 networks:
   edge:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${CV_EDGE_SUBNET:-172.30.94.0/24}
+          gateway: ${CV_EDGE_GATEWAY:-172.30.94.1}
   jobs:
     driver: bridge
     internal: true
+    ipam:
+      config:
+        - subnet: ${CV_JOBS_SUBNET:-172.30.95.0/24}
+          gateway: ${CV_JOBS_GATEWAY:-172.30.95.1}

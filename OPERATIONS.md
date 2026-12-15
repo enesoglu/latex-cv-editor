@@ -14,20 +14,24 @@ CI **never** SSHes or deploys to the host. Deployments are run manually by the o
 ## Host Layout
 
 - `/opt/latex-cv-editor/compose.production.yml`
-- `/opt/latex-cv-editor/.env` (contains `IMAGE_TAG` and `CV_HOST_PORT=8094`)
+- `/opt/latex-cv-editor/.env` (contains `IMAGE_TAG` and `CV_HOST_PORT=8094`; optionally `CV_EDGE_SUBNET`, `CV_EDGE_GATEWAY`, `CV_JOBS_SUBNET`, `CV_JOBS_GATEWAY`)
 - `/etc/latex-cv-editor/app.env` (`root:root`, mode `0600`) — copied from `app.env.example`
 
-### Important Reverse Proxy Note (`X-CV-Client-IP`)
+### Important Reverse Proxy & Subnet Trust Note (`X-CV-Client-IP`)
 
-When host Caddy proxies to `127.0.0.1:8094`, Docker's bridge forwards the connection into the `api` container from the Docker bridge gateway IP (typically inside `172.16.0.0/12`, e.g., `172.18.0.1`), not `127.0.0.1`.  
-`app.env.example` sets:
+`compose.production.yml` pins the two Docker networks to separate subnets (overridable via `.env`):
+
+- `edge`: `172.30.94.0/24` (gateway `172.30.94.1`)
+- `jobs` (`internal: true`): `172.30.95.0/24` (gateway `172.30.95.1`)
+
+When host Caddy proxies to `127.0.0.1:8094`, the `api` container sees the peer connection from the `edge` gateway (`172.30.94.1`), NOT from `172.16.0.0/12` broadly. `app.env.example` therefore trusts **only** loopback plus the pinned `edge` gateway:
 
 ```env
 CLIENT_IP_HEADER=X-CV-Client-IP
-TRUSTED_PROXY_CIDRS=127.0.0.1/8,::1/128,172.16.0.0/12
+TRUSTED_PROXY_CIDRS=127.0.0.1/8,::1/128,172.30.94.1/32
 ```
 
-Because port `8094` is bound strictly to `127.0.0.1` on the host, only host-local proxies (Caddy) can reach it via the bridge. External peers cannot spoof `X-CV-Client-IP` directly.
+Because `jobs` (`172.30.95.0/24`) is excluded from `TRUSTED_PROXY_CIDRS`, any forged `X-CV-Client-IP` header sent from inside the `worker` container is rejected and rate-limited under the worker's own IP. If you override `CV_EDGE_SUBNET`/`CV_EDGE_GATEWAY` in `.env`, update `TRUSTED_PROXY_CIDRS` in `/etc/latex-cv-editor/app.env` to match `${CV_EDGE_GATEWAY}/32`.
 
 ## Deploy Procedure
 
@@ -68,8 +72,12 @@ curl -fsS http://127.0.0.1:8094/healthz
 - `GET /healthz` — Checks worker `/livez` and runs a minimal `pdflatex` compile; cached for `HEALTHZ_CACHE_TTL_SEC` (default `60s`).
 - `GET /privacy` — User-facing privacy notice.
 - `GET /api/templates` — Returns bundled CV templates.
-- `POST /api/compile` — Rate-limited, concurrency-bounded multipart LaTeX compilation.
+- `POST /api/compile` — Rate-limited, per-IP-concurrency-1, CPU-budgeted, and globally-gated multipart LaTeX compilation.
 
-## Logs
+## Logs & `rlimit` Monitoring
 
-Both `api` and `worker` emit structured JSON logs to `stdout` (`docker compose -f compose.production.yml logs -f`). Logs contain job IDs, salted `ip_hash` digests, engine names, durations, page counts, peak RSS, and exit reasons — never `.tex` contents, asset filenames, or raw IPs.
+Both `api` and `worker` emit structured JSON logs to `stdout` (`docker compose -f compose.production.yml logs -f`).
+
+- Normal completions emit `compile_completed` (`api`) and `compile_job` (`worker`) with `job_id`, `ip_hash`, `engine`, `duration_ms`, `cpu_ms`, `pages`, `peak_rss_kb`, `exit_reason`, and `rlimit_type`.
+- Resource-limit terminations emit distinct `WARN` events (`compile_rlimit_kill` on `api`, `rlimit_kill` on `worker`) with `rlimit_type` (`cpu`, `wall`, `fsize`, or `as`) and `peak_rss_kb` / `prlimit_as_mb` so you can monitor real `as` kills before adjusting `PRLIMIT_AS_MB` in `/etc/latex-cv-editor/app.env`.
+- Logs never include `.tex` contents, user asset filenames, or raw IPs.

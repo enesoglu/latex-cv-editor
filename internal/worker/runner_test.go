@@ -9,21 +9,27 @@ import (
 	"github.com/enesoglu/latex-cv-editor/internal/protocol"
 )
 
-func TestClassifyExitReason(t *testing.T) {
-	if got := classifyExitReason(true, 0, nil); got != "timeout" {
-		t.Fatalf("expected timeout, got %q", got)
+func TestClassifyOutcome(t *testing.T) {
+	if reason, rl := classifyOutcome(true, 0, nil, 0, 12, ""); reason != "wall_timeout" || rl != "wall" {
+		t.Fatalf("expected wall_timeout/wall, got %q/%q", reason, rl)
 	}
-	if got := classifyExitReason(false, 124, os.ErrDeadlineExceeded); got != "timeout" {
-		t.Fatalf("expected timeout for 124, got %q", got)
+	if reason, rl := classifyOutcome(false, 124, os.ErrDeadlineExceeded, 0, 12, ""); reason != "wall_timeout" || rl != "wall" {
+		t.Fatalf("expected wall_timeout/wall for 124, got %q/%q", reason, rl)
 	}
-	if got := classifyExitReason(false, 152, os.ErrProcessDone); got != "timeout" {
-		t.Fatalf("expected timeout for 152, got %q", got)
+	if reason, rl := classifyOutcome(false, 152, os.ErrProcessDone, 12000, 12, ""); reason != "cpu_limit" || rl != "cpu" {
+		t.Fatalf("expected cpu_limit/cpu for 152, got %q/%q", reason, rl)
 	}
-	if got := classifyExitReason(false, 153, os.ErrProcessDone); got != "fsize_exceeded" {
-		t.Fatalf("expected fsize_exceeded for 153, got %q", got)
+	if reason, rl := classifyOutcome(false, 137, os.ErrProcessDone, 12000, 12, ""); reason != "cpu_limit" || rl != "cpu" {
+		t.Fatalf("expected cpu_limit/cpu for 137 near cpu limit, got %q/%q", reason, rl)
 	}
-	if got := classifyExitReason(false, 0, nil); got != "ok" {
-		t.Fatalf("expected ok, got %q", got)
+	if reason, rl := classifyOutcome(false, 153, os.ErrProcessDone, 500, 12, ""); reason != "fsize_exceeded" || rl != "fsize" {
+		t.Fatalf("expected fsize_exceeded/fsize for 153, got %q/%q", reason, rl)
+	}
+	if reason, rl := classifyOutcome(false, 1, os.ErrProcessDone, 200, 12, "Fatal error: Cannot allocate memory"); reason != "as_limit" || rl != "as" {
+		t.Fatalf("expected as_limit/as for OOM message, got %q/%q", reason, rl)
+	}
+	if reason, rl := classifyOutcome(false, 0, nil, 150, 12, ""); reason != "ok" || rl != "" {
+		t.Fatalf("expected ok/'', got %q/%q", reason, rl)
 	}
 }
 
@@ -42,12 +48,9 @@ func TestReadSafeRegularPDFRejectsSymlinkAndOversize(t *testing.T) {
 		t.Fatalf("unexpected pdf bytes: %q", string(got))
 	}
 
-	// Oversized PDF
 	if _, err := readSafeRegularPDF(dir, validPDF, 4); err == nil {
 		t.Fatal("expected oversize PDF to fail")
 	}
-
-	// Escaping path
 	if _, err := readSafeRegularPDF(dir, filepath.Join(dir, "..", "other.pdf"), 1024); err == nil {
 		t.Fatal("expected escaping path to fail")
 	}
@@ -84,17 +87,17 @@ func TestBuildSandboxedCommand(t *testing.T) {
 	r := NewRunner(Config{
 		KillGrace:      5 * 1e9,
 		PrlimitASBytes: 512 << 20,
-		PrlimitCPUSec:  20,
+		PrlimitCPUSec:  12,
 		PrlimitFSize:   50 << 20,
 		PrlimitNProc:   64,
 	}, nil)
 
-	cmdName, args := r.buildSandboxedCommand("xelatex", []string{"-interaction=nonstopmode", "-no-shell-escape", "main.tex"}, 30)
+	cmdName, args := r.buildSandboxedCommand("xelatex", []string{"-interaction=nonstopmode", "-no-shell-escape", "main.tex"}, 25, 12)
 	if cmdName != "timeout" {
 		t.Fatalf("expected timeout wrapper, got %q", cmdName)
 	}
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"-k 5 30", "prlimit", "--as=", "--cpu=20", "--fsize=", "--nproc=64", "xelatex", "-no-shell-escape"} {
+	for _, want := range []string{"-k 5 25", "prlimit", "--as=", "--cpu=12:13", "--fsize=", "--nproc=64", "xelatex", "-no-shell-escape"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("sandboxed args missing %q in %q", want, joined)
 		}

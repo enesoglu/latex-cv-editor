@@ -14,8 +14,25 @@ Write `.tex` files in a browser-based CodeMirror 6 workspace, manage multi-file 
 - **Hardened Public Sandbox:**
   - Two-container architecture: distroless `api` gateway + `worker` on an `internal: true` Docker network (no internet egress).
   - Read-only root filesystems, non-root UIDs, `cap_drop: ALL`, `no-new-privileges`, `pids_limit`, memory/CPU caps, and ephemeral `tmpfs` `/work` directories deleted after every compile.
-  - Engine hardening via `texmf.cnf` & environment (`openin_any=p`, `openout_any=p`, `shell_escape=f`, `-no-shell-escape`), `timeout -k`, `prlimit`, and process-group cleanup.
-  - App-level global concurrency gate, waiting queue, per-IP token-bucket rate limiting, file/magic-byte validation, and salted IP hashing in JSON logs.
+  - Engine hardening via `texmf.cnf` & environment (`openin_any=p`, `openout_any=p`, `shell_escape=f`, `-no-shell-escape`), per-job wall timeout (`25s`), `prlimit` (`CPU=12s`, `AS=512 MiB`, `FSIZE=50 MiB`, `NPROC=64`), max 2 passes, and process-group cleanup.
+  - App-level global concurrency gate (`2` active, `8` queue), per-IP concurrency (`1` active — immediate `429`), per-IP rolling CPU budget (`60s` per `10 min`), per-IP request rate limiting (`6/min` burst `3`, `60/hr`), file/magic-byte validation, and salted IP hashing in JSON logs.
+
+## TeX Live Pinning
+
+The `worker` container builds a minimal **TeX Live 2025** installation via `install-tl` (`scheme-basic` + required CV packages, docs/sources stripped) pinned to the frozen TL 2025 historic repository:
+
+- **TeX Live Year:** `2025` (`ARG TL_YEAR=2025`)
+- **Primary Repository URL:** `https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final`
+- **Fallback Repository URL:** `https://texlive.info/historic/systems/texlive/2025/tlnet-final`
+
+## HTTP Security Headers
+
+The `api` service sets these security headers on all HTTP responses itself (in `internal/api/server.go`), compatible with same-origin PDF.js workers and `blob:` PDF rendering:
+
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
+- `X-Content-Type-Options`: `nosniff`
+- `Referrer-Policy`: `no-referrer`
+- `X-Frame-Options`: `DENY`
 
 ## Architecture
 
@@ -24,10 +41,10 @@ Browser (CodeMirror 6 + PDF.js + IndexedDB)
    │  HTTPS
    ▼
 Reverse Proxy (Caddy / TLS, sets X-CV-Client-IP)
-   │  127.0.0.1:8094 -> :8080
+   │  127.0.0.1:8094 -> :8080 (edge subnet 172.30.94.0/24, gateway 172.30.94.1)
    ▼
 api container (distroless Go + embedded SPA)
-   │  internal network (`jobs`, internal: true)
+   │  internal network (`jobs`, internal: true, subnet 172.30.95.0/24)
    ▼
 worker container (non-root, read-only rootfs, tmpfs /work, TeX Live 2025)
 ```
@@ -76,11 +93,12 @@ bash scripts/verify-security.sh http://127.0.0.1:8094 compose.yml
 
 All runtime limits and operational knobs are configured via environment variables (see [`app.env.example`](app.env.example) and [`OPERATIONS.md`](OPERATIONS.md)):
 
-- `MAX_CONCURRENT_COMPILES` (default `2`), `MAX_COMPILE_QUEUE` (default `8`), `QUEUE_WAIT_TIMEOUT_SEC` (default `15`)
-- `RATE_LIMIT_PER_MIN` (default `6`), `RATE_LIMIT_BURST` (default `3`), `RATE_LIMIT_PER_HOUR` (default `60`)
+- `MAX_CONCURRENT_COMPILES` (`2`), `MAX_COMPILE_QUEUE` (`8`), `QUEUE_WAIT_TIMEOUT_SEC` (`15`)
+- `MAX_CONCURRENT_PER_IP` (`1`), `CPU_BUDGET_SEC` (`60`), `CPU_BUDGET_WINDOW_SEC` (`600`)
+- `RATE_LIMIT_PER_MIN` (`6`), `RATE_LIMIT_BURST` (`3`), `RATE_LIMIT_PER_HOUR` (`60`)
 - `MAX_REQUEST_MB` (`10`), `MAX_ASSET_MB` (`5`), `MAX_FILES` (`50`), `MAX_PDF_MB` (`10`), `MAX_LOG_KB` (`200`)
-- `CLIENT_IP_HEADER` (default `X-CV-Client-IP`) & `TRUSTED_PROXY_CIDRS`
-- `COMPILE_TIMEOUT_SEC` (`30`), `PRLIMIT_AS_MB`, `PRLIMIT_CPU_SEC` (`20`), `PRLIMIT_FSIZE_MB` (`50`)
+- `CLIENT_IP_HEADER` (`X-CV-Client-IP`) & `TRUSTED_PROXY_CIDRS` (`127.0.0.1/8,::1/128,172.30.94.1/32` in `app.env.example`)
+- `COMPILE_TIMEOUT_SEC` (`25` per job), `PRLIMIT_CPU_SEC` (`12` per job), `PRLIMIT_AS_MB` (`512`), `PRLIMIT_FSIZE_MB` (`50`), `PRLIMIT_NPROC` (`64`)
 
 ## Privacy
 

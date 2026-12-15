@@ -19,26 +19,49 @@ import (
 
 func testConfig(workerURL string) Config {
 	return Config{
-		ListenAddr:        ":8080",
-		WorkerURL:         workerURL,
-		ClientIPHeader:    "X-CV-Client-IP",
-		TrustedProxyCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("172.16.0.0/12")},
-		MaxConcurrent:     2,
-		MaxQueue:          8,
-		QueueWaitTimeout:  200 * time.Millisecond,
-		RateLimitPerMin:   6,
-		RateLimitBurst:    3,
-		RateLimitPerHour:  60,
-		HealthzCacheTTL:   60 * time.Second,
-		MaxRequestBytes:   protocol.DefaultMaxRequestBytes,
-		MaxAssetBytes:     protocol.DefaultMaxAssetBytes,
-		MaxFiles:          protocol.DefaultMaxFiles,
-		MaxPDFBytes:       protocol.DefaultMaxPDFBytes,
-		LogLevel:          "info",
+		ListenAddr:         ":8080",
+		WorkerURL:          workerURL,
+		ClientIPHeader:     "X-CV-Client-IP",
+		TrustedProxyCIDRs:  []netip.Prefix{netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("172.30.94.1/32")},
+		MaxConcurrent:      2,
+		MaxQueue:           8,
+		QueueWaitTimeout:   200 * time.Millisecond,
+		MaxConcurrentPerIP: 1,
+		RateLimitPerMin:    6,
+		RateLimitBurst:     3,
+		RateLimitPerHour:   60,
+		CPUBudget:          60 * time.Second,
+		CPUBudgetWindow:    10 * time.Minute,
+		HealthzCacheTTL:    60 * time.Second,
+		MaxRequestBytes:    protocol.DefaultMaxRequestBytes,
+		MaxAssetBytes:      protocol.DefaultMaxAssetBytes,
+		MaxFiles:           protocol.DefaultMaxFiles,
+		MaxPDFBytes:        protocol.DefaultMaxPDFBytes,
+		LogLevel:           "info",
 	}
 }
 
-func TestLivezAndCachedHealthz(t *testing.T) {
+func makeCompileHTTPRequest(remoteAddr, clientIPHeader string) *http.Request {
+	body, ct, err := protocol.EncodeCompileMultipart(protocol.CompileRequest{
+		Engine:   "pdflatex",
+		MainFile: "main.tex",
+		Files: []protocol.ProjectFile{
+			{Path: "main.tex", Data: []byte(`\documentclass{article}\begin{document}ok\end{document}`)},
+		},
+	})
+	if err != nil {
+		panic(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/compile", bytes.NewReader(body))
+	req.RemoteAddr = remoteAddr
+	req.Header.Set("Content-Type", ct)
+	if clientIPHeader != "" {
+		req.Header.Set("X-CV-Client-IP", clientIPHeader)
+	}
+	return req
+}
+
+func TestLivezAndCachedHealthzAndSecurityHeaders(t *testing.T) {
 	var compileCalls atomic.Int32
 	workerMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -64,14 +87,27 @@ func TestLivezAndCachedHealthz(t *testing.T) {
 		t.Fatalf("NewServer: %v", err)
 	}
 
-	// /livez
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/livez", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/livez status = %d", rec.Code)
+	for _, path := range []string{"/livez", "/privacy", "/"} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", path, rec.Code)
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "worker-src 'self' blob:") || !strings.Contains(csp, "frame-ancestors 'none'") {
+			t.Fatalf("%s missing expected CSP directives: %q", path, csp)
+		}
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s missing nosniff", path)
+		}
+		if rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("%s missing Referrer-Policy", path)
+		}
+		if rec.Header().Get("X-Frame-Options") != "DENY" {
+			t.Fatalf("%s missing X-Frame-Options", path)
+		}
 	}
 
-	// /healthz twice within TTL -> worker /compile called once
 	for i := 0; i < 3; i++ {
 		hRec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(hRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -84,31 +120,174 @@ func TestLivezAndCachedHealthz(t *testing.T) {
 	}
 }
 
-func TestClientIPTrust(t *testing.T) {
-	trusted := []netip.Prefix{netip.MustParsePrefix("127.0.0.1/8"), netip.MustParsePrefix("172.16.0.0/12")}
-
-	// Untrusted peer spoofing X-CV-Client-IP -> ignored
-	req1 := httptest.NewRequest(http.MethodPost, "/api/compile", nil)
-	req1.RemoteAddr = "198.51.100.44:51234"
-	req1.Header.Set("X-CV-Client-IP", "203.0.113.9")
-	if got := ResolveClientIP(req1, "X-CV-Client-IP", trusted); got != "198.51.100.44" {
-		t.Fatalf("untrusted peer spoof accepted: got %q", got)
+func TestClientIPTrustRejectsJobsSubnet(t *testing.T) {
+	trusted := []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.1/8"),
+		netip.MustParsePrefix("172.30.94.1/32"),
 	}
 
-	// Loopback proxy setting X-CV-Client-IP -> accepted
-	req2 := httptest.NewRequest(http.MethodPost, "/api/compile", nil)
-	req2.RemoteAddr = "127.0.0.1:41000"
-	req2.Header.Set("X-CV-Client-IP", "203.0.113.9")
-	if got := ResolveClientIP(req2, "X-CV-Client-IP", trusted); got != "203.0.113.9" {
-		t.Fatalf("trusted loopback proxy rejected: got %q", got)
+	// Forged X-CV-Client-IP from worker container on jobs subnet (172.30.95.2) -> ignored
+	reqJobs := httptest.NewRequest(http.MethodPost, "/api/compile", nil)
+	reqJobs.RemoteAddr = "172.30.95.2:51234"
+	reqJobs.Header.Set("X-CV-Client-IP", "203.0.113.9")
+	if got := ResolveClientIP(reqJobs, "X-CV-Client-IP", trusted); got != "172.30.95.2" {
+		t.Fatalf("jobs peer spoof accepted: got %q", got)
 	}
 
-	// Docker bridge gateway proxy setting X-CV-Client-IP -> accepted
-	req3 := httptest.NewRequest(http.MethodPost, "/api/compile", nil)
-	req3.RemoteAddr = "172.18.0.1:41000"
-	req3.Header.Set("X-CV-Client-IP", "203.0.113.77")
-	if got := ResolveClientIP(req3, "X-CV-Client-IP", trusted); got != "203.0.113.77" {
-		t.Fatalf("trusted docker bridge proxy rejected: got %q", got)
+	// Non-gateway address on edge subnet (172.30.94.50) -> ignored
+	reqEdgeNonGW := httptest.NewRequest(http.MethodPost, "/api/compile", nil)
+	reqEdgeNonGW.RemoteAddr = "172.30.94.50:51234"
+	reqEdgeNonGW.Header.Set("X-CV-Client-IP", "203.0.113.9")
+	if got := ResolveClientIP(reqEdgeNonGW, "X-CV-Client-IP", trusted); got != "172.30.94.50" {
+		t.Fatalf("non-gateway edge spoof accepted: got %q", got)
+	}
+
+	// Pinned edge gateway (172.30.94.1) -> trusted
+	reqGW := httptest.NewRequest(http.MethodPost, "/api/compile", nil)
+	reqGW.RemoteAddr = "172.30.94.1:41000"
+	reqGW.Header.Set("X-CV-Client-IP", "203.0.113.77")
+	if got := ResolveClientIP(reqGW, "X-CV-Client-IP", trusted); got != "203.0.113.77" {
+		t.Fatalf("pinned edge gateway rejected: got %q", got)
+	}
+}
+
+func TestForgedHeaderFromJobsPeerRateLimitedAsOwnIP(t *testing.T) {
+	workerMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, protocol.CompileResponse{
+			OK:         true,
+			Engine:     "pdflatex",
+			DurationMs: 20,
+			CPUMs:      20,
+			Pages:      1,
+			ExitReason: "ok",
+			PDFBase64:  base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n")),
+		})
+	}))
+	defer workerMock.Close()
+
+	srv, err := NewServer(testConfig(workerMock.URL), nil)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	for i := 1; i <= 4; i++ {
+		forged := "198.51.100." + string(rune('0'+i))
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, makeCompileHTTPRequest("172.30.95.2:41000", forged))
+		if i <= 3 && rec.Code != http.StatusOK {
+			t.Fatalf("request %d from jobs peer expected 200, got %d", i, rec.Code)
+		}
+		if i == 4 && rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("4th request from jobs peer with forged header should hit 429, got %d", rec.Code)
+		}
+	}
+}
+
+func TestPerIPConcurrencyOneDoesNotStarveOtherIPs(t *testing.T) {
+	ip1Entered := make(chan struct{})
+	releaseIP1 := make(chan struct{})
+	var ip1Active atomic.Int32
+
+	workerMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Distinguish via manifest or just block first call while letting concurrent second call pass
+		n := ip1Active.Add(1)
+		if n == 1 {
+			close(ip1Entered)
+			<-releaseIP1
+			writeJSON(w, http.StatusOK, protocol.CompileResponse{
+				OK:         false,
+				Engine:     "pdflatex",
+				DurationMs: 12000,
+				CPUMs:      12000,
+				ExitReason: "cpu_limit",
+				RlimitType: "cpu",
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, protocol.CompileResponse{
+			OK:         true,
+			Engine:     "pdflatex",
+			DurationMs: 50,
+			CPUMs:      40,
+			Pages:      1,
+			ExitReason: "ok",
+			PDFBase64:  base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n")),
+		})
+	}))
+	defer workerMock.Close()
+
+	srv, err := NewServer(testConfig(workerMock.URL), nil)
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	codesIP1 := make([]int, 3)
+
+	// Start 1st slow request for IP1
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, makeCompileHTTPRequest("172.30.94.1:50001", "203.0.113.10"))
+		codesIP1[0] = rec.Code
+	}()
+
+	<-ip1Entered
+
+	// Fire 2nd and 3rd concurrent requests from SAME IP1 -> both must immediately get 429
+	for idx := 1; idx <= 2; idx++ {
+		wg.Add(1)
+		go func(slot int) {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, makeCompileHTTPRequest("172.30.94.1:50002", "203.0.113.10"))
+			codesIP1[slot] = rec.Code
+		}(idx)
+	}
+
+	// Meanwhile a SECOND IP (203.0.113.20) fires a compile and must still get the 2nd global slot!
+	recIP2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recIP2, makeCompileHTTPRequest("172.30.94.1:50003", "203.0.113.20"))
+	if recIP2.Code != http.StatusOK {
+		close(releaseIP1)
+		wg.Wait()
+		t.Fatalf("second IP was starved while IP1 held slot: got status %d (%s)", recIP2.Code, recIP2.Body.String())
+	}
+
+	close(releaseIP1)
+	wg.Wait()
+
+	if codesIP1[0] != http.StatusOK || codesIP1[1] != http.StatusTooManyRequests || codesIP1[2] != http.StatusTooManyRequests {
+		t.Fatalf("expected IP1 concurrent codes [200, 429, 429], got %v", codesIP1)
+	}
+}
+
+func TestCPUBudgetLimiterRollingWindow(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	cb := NewCPUBudgetLimiter(60*time.Second, 10*time.Minute)
+	cb.now = func() time.Time { return now }
+
+	for i := 0; i < 5; i++ {
+		ok, _ := cb.Allow("203.0.113.5")
+		if !ok {
+			t.Fatalf("unexpected deny before budget reached at step %d", i)
+		}
+		cb.Record("203.0.113.5", 12*time.Second)
+		now = now.Add(5 * time.Second)
+	}
+
+	// 60s used -> next request denied with Retry-After
+	ok, retry := cb.Allow("203.0.113.5")
+	if ok || retry <= 0 {
+		t.Fatalf("expected CPU budget denial after 60s used, got ok=%v retry=%v", ok, retry)
+	}
+
+	// Advance past oldest sample (10m) -> budget frees up
+	now = now.Add(10 * time.Minute)
+	ok, _ = cb.Allow("203.0.113.5")
+	if !ok {
+		t.Fatal("expected CPU budget to allow after rolling window elapsed")
 	}
 }
 
@@ -128,14 +307,12 @@ func TestRateLimiterBurstAndHourLimits(t *testing.T) {
 		t.Fatalf("4th burst request should be denied with retry > 0, got ok=%v retry=%v", ok, retry)
 	}
 
-	// Advance 10s -> 1 token refilled
 	now = now.Add(10 * time.Second)
 	ok, _ = rl.Allow("203.0.113.5")
 	if !ok {
 		t.Fatal("expected 1 refilled token after 10s")
 	}
 
-	// Separate client IP is unaffected
 	ok, _ = rl.Allow("203.0.113.99")
 	if !ok {
 		t.Fatal("distinct IP should not share bucket")
@@ -159,7 +336,6 @@ func TestCompileGateQueueAndTimeout(t *testing.T) {
 	}()
 
 	time.Sleep(15 * time.Millisecond)
-	// Queue is now full (maxQueue=1) -> immediate ErrQueueFull
 	if _, err3 := gate.Acquire(t.Context()); err3 != ErrQueueFull {
 		t.Fatalf("expected ErrQueueFull, got %v", err3)
 	}
@@ -177,6 +353,7 @@ func TestCompileLogRedactionAndValidation(t *testing.T) {
 			JobID:      "job-x",
 			Engine:     "pdflatex",
 			DurationMs: 120,
+			CPUMs:      95,
 			Pages:      1,
 			Passes:     1,
 			PeakRSSKB:  42000,
@@ -225,7 +402,7 @@ func TestCompileLogRedactionAndValidation(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if !parsed.OK || parsed.Pages != 1 {
+	if !parsed.OK || parsed.Pages != 1 || parsed.CPUMs != 95 {
 		t.Fatalf("unexpected compile response: %+v", parsed)
 	}
 
@@ -235,7 +412,7 @@ func TestCompileLogRedactionAndValidation(t *testing.T) {
 			t.Fatalf("log output leaked sensitive string %q: %s", forbidden, logged)
 		}
 	}
-	if !strings.Contains(logged, `"ip_hash"`) || !strings.Contains(logged, `"compile_completed"`) {
-		t.Fatalf("expected structured JSON log with ip_hash, got: %s", logged)
+	if !strings.Contains(logged, `"ip_hash"`) || !strings.Contains(logged, `"cpu_ms":95`) {
+		t.Fatalf("expected structured JSON log with ip_hash and cpu_ms, got: %s", logged)
 	}
 }

@@ -50,9 +50,12 @@ func main() {
 		"worker_url", cfg.WorkerURL,
 		"max_concurrent", cfg.MaxConcurrent,
 		"max_queue", cfg.MaxQueue,
+		"max_concurrent_per_ip", cfg.MaxConcurrentPerIP,
 		"rate_per_min", cfg.RateLimitPerMin,
 		"rate_burst", cfg.RateLimitBurst,
 		"rate_per_hour", cfg.RateLimitPerHour,
+		"cpu_budget_sec", int(cfg.CPUBudget.Seconds()),
+		"cpu_budget_window_sec", int(cfg.CPUBudgetWindow.Seconds()),
 	)
 
 	errCh := make(chan error, 1)
