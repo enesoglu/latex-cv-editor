@@ -24,3 +24,9 @@ web/dist/*
 # OS files
 .DS_Store
 Thumbs.db
+
+# IDE & editor files
+.idea/
+.vscode/
+*.swp
+*.swo

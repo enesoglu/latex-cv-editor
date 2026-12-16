@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: https://github.com/enesoglu/latex-cv-editor/security/advisories/new
+    about: Report TeX sandbox escapes, container/network isolation bypasses, or XSS/DoS vulnerabilities privately.

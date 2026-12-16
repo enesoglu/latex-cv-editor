@@ -1,0 +1,66 @@
+name: Bug Report
+description: Report a bug in the editor, PDF preview, templates, or compilation pipeline
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! If you are reporting a **security vulnerability or sandbox bypass**, please do NOT open a public issue—use our [private Security Advisory form](https://github.com/enesoglu/latex-cv-editor/security/advisories/new) instead.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: A concise description of what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Clear steps to reproduce the behavior (include minimal `.tex` snippet if relevant, without sensitive personal info).
+      placeholder: |
+        1. Select template '...'
+        2. Switch engine to '...'
+        3. Click Recompile
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What did you expect to happen, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - Live instance (cv.enesoglu.com)
+        - Self-hosted Docker Compose
+        - Local development (Go + Vite)
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: LaTeX Engine
+      options:
+        - pdflatex
+        - xelatex
+        - N/A (UI / Storage / Export)
+    validations:
+      required: true
+  - type: input
+    id: template_browser
+    attributes:
+      label: Template & Browser
+      description: Which CV template (if any) and browser/OS were you using?
+      placeholder: "e.g., Minimal ATS Resume / Chrome 131 on Windows 11"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Compile Log / Error Output
+      description: Paste any diagnostics, browser console errors, or container logs (please redact personal info).
+      render: text

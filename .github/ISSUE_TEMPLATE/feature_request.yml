@@ -1,0 +1,36 @@
+name: Feature or Template Request
+description: Suggest an improvement, new capability, or bundled CV template
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Editor / UI
+        - New Bundled CV Template
+        - LaTeX Engine / Packages
+        - Self-Hosting / Operations
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: What use case or limitation does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the feature, UX flow, or LaTeX template layout/packages you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or References
+      description: Optional links, examples, or trade-offs to consider.

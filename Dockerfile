@@ -32,6 +32,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./c
 # Target: api (distroless, non-root, no TeX Live)
 # ---------------------------------------------------------------------------
 FROM ${DISTROLESS_IMAGE} AS api
+LABEL org.opencontainers.image.source="https://github.com/enesoglu/latex-cv-editor" \
+      org.opencontainers.image.description="LaTeX CV Editor API gateway and embedded web UI" \
+      org.opencontainers.image.licenses="MIT"
 COPY --from=go-builder /out/api /api
 EXPOSE 8080
 USER nonroot:nonroot
@@ -41,6 +44,9 @@ ENTRYPOINT ["/api"]
 # Target: worker (minimal pinned TeX Live 2025 + hardened texmf.cnf)
 # ---------------------------------------------------------------------------
 FROM ${WORKER_BASE_IMAGE} AS worker
+LABEL org.opencontainers.image.source="https://github.com/enesoglu/latex-cv-editor" \
+      org.opencontainers.image.description="LaTeX CV Editor isolated TeX Live 2025 compilation worker" \
+      org.opencontainers.image.licenses="MIT"
 
 ARG TL_YEAR=2025
 ARG TL_REPO=https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final
