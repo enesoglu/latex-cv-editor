@@ -13,7 +13,7 @@ Thank you for your interest in contributing to **LaTeX CV Editor**! Whether you 
 
 ### Prerequisites
 
-- **Go:** 1.24 or newer
+- **Go:** 1.26 or newer
 - **Node.js:** 22 or newer (with `npm`)
 - **Docker & Docker Compose:** Required for full-stack compilation and sandbox verification
 

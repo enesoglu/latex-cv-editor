@@ -4,14 +4,16 @@
 
 [![CI](https://github.com/enesoglu/latex-cv-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/enesoglu/latex-cv-editor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white)](go.mod)
+[![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](web/package.json)
 [![TeX Live](https://img.shields.io/badge/TeX%20Live-2025-008080)](Dockerfile)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-cv.enesoglu.com-4c8bf5)](https://cv.enesoglu.com)
 
 Write `.tex` files in a browser-based **CodeMirror 6** workspace, store multi-file projects and assets locally in **IndexedDB**, and compile PDFs through an isolated, stateless **TeX Live 2025** Docker worker (`pdfLaTeX` & `XeLaTeX`) with instant **PDF.js** live preview—no user accounts and no server-side database.
 
-[**Try Live Demo →**](https://cv.enesoglu.com) · [Features](#features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Security Model](#security--sandbox-model) · [Contributing](CONTRIBUTING.md)
+[**Try Live Demo →**](https://cv.enesoglu.com) · [Features](#features) · [Architecture](#architecture) · [Quick Start](#quick-start) · [Security Model](#security--sandbox-model) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+![LaTeX CV Editor workspace showing CodeMirror 6 editor and PDF.js live preview](docs/screenshot.png)
 
 ---
 
@@ -143,7 +145,7 @@ All runtime knobs are documented in [`app.env.example`](app.env.example), [`.env
 
 ## Local Development & Verification
 
-**Prerequisites:** Go 1.24+, Node.js 22+, and Docker (or local `pdflatex`/`xelatex` for worker testing).
+**Prerequisites:** Go 1.26+, Node.js 22+, and Docker (or local `pdflatex`/`xelatex` for worker testing).
 
 ```bash
 # 1. Build and test frontend assets
