@@ -558,7 +558,8 @@ test('keeps export confirmation visible and announced alongside a save error on 
   await expect(page.locator('#save-warning')).toBeVisible();
   await expect(page.locator('.bar-status')).toBeVisible();
   await expect(page.locator('.bar-status')).toContainText('Exported modern-cv.zip');
-  await expect(status(page)).toHaveText('Exported modern-cv.zip');
+  await expect(status(page)).toContainText('Exported modern-cv.zip');
+  await expect(status(page)).toContainText('Synthetic write failure');
 
   await page.getByRole('button', { name: 'PDF', exact: true }).click();
   await expect(page.locator('.bar-status')).toBeVisible();

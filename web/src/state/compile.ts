@@ -120,13 +120,9 @@ export class CompileController {
             : true;
           if (!isCurrent()) continue;
           if (rendered) {
-            const now = new Date().toLocaleTimeString();
-            const dur = formatDuration(res.durationMs);
-            const pagesText = res.pages === 1 ? '1 page' : `${res.pages} pages`;
-            const rssText = res.peakRssKb > 0 ? ` · ${Math.round(res.peakRssKb / 1024)} MB RSS` : '';
             store.set({
               hasCompiledOnce: true,
-              compileMetaText: `${res.engine} · ${now} (${dur}) · ${pagesText}${rssText}`,
+              compileMetaText: this.formatCompileMeta(res),
               pageWarning: res.pages > 1,
             });
           } else {
@@ -173,11 +169,22 @@ export class CompileController {
     } while (generation === store.generation && this.queued && !this.cooldown.isActive());
   }
 
+  private formatCompileMeta(res: CompileResult): string {
+    const now = new Date().toLocaleTimeString();
+    const dur = formatDuration(res.durationMs);
+    const pagesText = res.pages === 1 ? '1 page' : `${res.pages} pages`;
+    const rssText = res.peakRssKb > 0 ? ` · ${Math.round(res.peakRssKb / 1024)} MB RSS` : '';
+    return `${res.engine} · ${now} (${dur}) · ${pagesText}${rssText}`;
+  }
+
   private applyResult(res: CompileResult): void {
     const store = this.store;
 
     store.set({
       compileProblem: res.ok ? '' : res.errors.length === 1 ? '1 error' : res.errors.length ? `${res.errors.length} errors` : 'Compile failed',
+      ...(!store.state.hasCompiledOnce && !res.pdfBase64
+        ? { compileMetaText: this.formatCompileMeta(res), pageWarning: false }
+        : {}),
     });
 
     if (res.ok) {
