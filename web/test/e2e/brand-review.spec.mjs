@@ -120,4 +120,15 @@ test('capture branded workspace and New CV review screens', async ({ page, conte
   await expect(page.locator('#compile-meta')).toBeVisible();
   await expect(page.locator('#project-size-label')).toBeVisible();
   await capture('desktop-full-log');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'projects') throw new DOMException('Synthetic write failure', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+  await page.locator('.cm-content').press('End');
+  await page.keyboard.insertText('% pending save');
+  await expect(page.locator('.bar-status')).toContainText('Save failed');
+  await capture('desktop-save-failed');
 });
