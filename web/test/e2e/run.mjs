@@ -26,6 +26,13 @@ if (!existsSync(playwrightCli)) {
 console.log('e2e: building web/ ...');
 await build({ logLevel: 'warn' });
 
+console.log('e2e: building StrictMode harness (development mode) into dist/strict ...');
+await build({
+  mode: 'development',
+  configFile: 'test/e2e/strict/vite.config.ts',
+  logLevel: 'warn',
+});
+
 console.log(`e2e: starting preview server on ${BASE_URL} ...`);
 const server = await preview({
   preview: { port: PORT, strictPort: true, host: '127.0.0.1' },
