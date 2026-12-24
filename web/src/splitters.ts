@@ -14,7 +14,7 @@ const MAX_LEFT = 420;
 const MIN_CENTER = 260;
 const MIN_RIGHT = 260;
 
-export function initSplitters(opts: SplitterOptions): void {
+export function initSplitters(opts: SplitterOptions): () => void {
   const savedLeft = Number(localStorage.getItem(STORAGE_LEFT_KEY));
   if (Number.isFinite(savedLeft) && savedLeft >= MIN_LEFT && savedLeft <= MAX_LEFT) {
     opts.leftPane.style.width = `${savedLeft}px`;
@@ -25,7 +25,7 @@ export function initSplitters(opts: SplitterOptions): void {
     opts.rightPane.style.width = `${savedRight}px`;
   }
 
-  attachDrag(opts.leftHandle, (clientX) => {
+  const disposeLeft = attachDrag(opts.leftHandle, (clientX) => {
     const rect = opts.workspace.getBoundingClientRect();
     const rightWidth = opts.rightPane.getBoundingClientRect().width;
     const maxAllowed = Math.min(MAX_LEFT, rect.width - rightWidth - MIN_CENTER);
@@ -34,7 +34,7 @@ export function initSplitters(opts: SplitterOptions): void {
     localStorage.setItem(STORAGE_LEFT_KEY, String(Math.round(width)));
   });
 
-  attachDrag(opts.rightHandle, (clientX) => {
+  const disposeRight = attachDrag(opts.rightHandle, (clientX) => {
     const rect = opts.workspace.getBoundingClientRect();
     const leftWidth = opts.leftPane.getBoundingClientRect().width;
     const maxAllowed = rect.width - leftWidth - MIN_CENTER;
@@ -42,10 +42,16 @@ export function initSplitters(opts: SplitterOptions): void {
     opts.rightPane.style.width = `${Math.round(width)}px`;
     localStorage.setItem(STORAGE_RIGHT_KEY, String(Math.round(width)));
   });
+
+  return () => {
+    disposeLeft();
+    disposeRight();
+  };
 }
 
-function attachDrag(handle: HTMLElement, onMove: (clientX: number) => void): void {
-  handle.addEventListener('pointerdown', (e) => {
+/** Returns a cleanup that removes the splitter's pointerdown listener. */
+function attachDrag(handle: HTMLElement, onMove: (clientX: number) => void): () => void {
+  const onPointerDown = (e: PointerEvent) => {
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
     handle.classList.add('dragging');
@@ -64,7 +70,10 @@ function attachDrag(handle: HTMLElement, onMove: (clientX: number) => void): voi
     handle.addEventListener('pointermove', handleMove);
     handle.addEventListener('pointerup', handleUp);
     handle.addEventListener('pointercancel', handleUp);
-  });
+  };
+
+  handle.addEventListener('pointerdown', onPointerDown);
+  return () => handle.removeEventListener('pointerdown', onPointerDown);
 }
 
 function clamp(val: number, min: number, max: number): number {

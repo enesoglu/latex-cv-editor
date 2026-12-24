@@ -1,0 +1,64 @@
+import { useEffect, useRef } from 'react';
+import { LatexEditor } from '../editor';
+import { ErrorPanel } from '../errorPanel';
+import { AssetViewer } from './AssetViewer';
+import { useEditorState, useStore } from './useStore';
+
+/**
+ * Center pane. The CodeMirror editor and the error panel are imperative
+ * modules: created once per mount in effects, destroyed on cleanup, and
+ * registered on the store so actions can drive them. React owns only the
+ * pane chrome, the visibility toggle and the asset viewer.
+ */
+export function EditorPane() {
+  const store = useStore();
+  const state = useEditorState();
+  const editorHostRef = useRef<HTMLDivElement>(null);
+  const errorPanelRef = useRef<HTMLDivElement>(null);
+
+  const activeFile =
+    state.activeProject?.files.find((f) => f.path === state.activeFilePath) ?? null;
+  const isBinary = activeFile?.kind === 'binary';
+
+  useEffect(() => {
+    const editor = new LatexEditor({
+      parent: editorHostRef.current!,
+      onChange: (content) => store.updateActiveFileText(content),
+      onSave: () => store.compile.saveShortcut(),
+    });
+    store.views.editor = editor;
+    return () => {
+      store.views.editor = null;
+      editor.destroy();
+    };
+  }, [store]);
+
+  useEffect(() => {
+    const panel = new ErrorPanel({
+      rootEl: errorPanelRef.current!,
+      onJumpToLine: (line) => store.jumpToLine(line),
+    });
+    store.views.errors = panel;
+    return () => {
+      store.views.errors = null;
+    };
+  }, [store]);
+
+  return (
+    <section className="pane pane-editor" id="pane-editor">
+      <div className="pane-header">
+        <span id="active-file-label">{state.activeFilePath ?? 'Editor'}</span>
+        <span id="editor-hint">Saved locally in browser · Ctrl+S to compile</span>
+      </div>
+      <div
+        className={isBinary ? 'editor-host hidden' : 'editor-host'}
+        id="editor-host"
+        ref={editorHostRef}
+      ></div>
+      <div className={isBinary ? 'asset-viewer' : 'asset-viewer hidden'} id="asset-viewer">
+        {isBinary && activeFile ? <AssetViewer file={activeFile} /> : null}
+      </div>
+      <div id="error-panel" ref={errorPanelRef}></div>
+    </section>
+  );
+}
