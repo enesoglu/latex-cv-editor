@@ -52,6 +52,9 @@ export interface EditorState {
   cooldownActive: boolean;
   recompileLabel: string;
   notice: string;
+  liveText: string;
+  liveKind: StatusKind;
+  liveId: number;
   zoomLabel: string;
 }
 
@@ -85,6 +88,9 @@ const initialState: EditorState = {
   cooldownActive: false,
   recompileLabel: 'Recompile',
   notice: '',
+  liveText: 'Initializing...',
+  liveKind: 'neutral',
+  liveId: 0,
   zoomLabel: 'Fit',
 };
 
@@ -118,6 +124,8 @@ export class EditorStore {
   private stale = new Set<string>();
   private unlisten: (() => void) | null = null;
   private noticeTimer: number | null = null;
+  private noticeLiveId = 0;
+  private announceSave = new Set<string>();
 
   readonly views: EditorViews = { editor: null, preview: null, errors: null };
   readonly compile = new CompileController(this);
@@ -157,26 +165,44 @@ export class EditorStore {
       window.clearTimeout(this.noticeTimer);
       this.noticeTimer = null;
     }
+    this.noticeLiveId = 0;
   }
 
   status(text: string, kind: StatusKind = 'neutral', fromCompile = false): void {
-    if (kind === 'error') {
-      this.clearNotice();
-      this.set({ statusText: text, statusKind: kind, statusFromCompile: fromCompile, notice: '' });
-      return;
+    const patch: Partial<EditorState> = {
+      statusText: text,
+      statusKind: kind,
+      statusFromCompile: fromCompile,
+    };
+    if (!this.state.saveError) {
+      const liveId = this.state.liveId + 1;
+      patch.liveText = text;
+      patch.liveKind = kind;
+      patch.liveId = liveId;
     }
-    this.set({ statusText: text, statusKind: kind, statusFromCompile: fromCompile });
+    this.set(patch);
   }
 
   /** Shows a short visible confirmation that clears itself after ~4 s; errors stay. */
   confirm(text: string, kind: StatusKind = 'ok'): void {
     this.clearNotice();
-    this.set({ statusText: text, statusKind: kind, statusFromCompile: false, notice: text });
+    const liveId = this.state.liveId + 1;
+    this.noticeLiveId = liveId;
+    this.set({
+      notice: text,
+      liveText: text,
+      liveKind: kind,
+      liveId,
+    });
     this.noticeTimer = window.setTimeout(() => {
       this.noticeTimer = null;
-      if (this.mounted && this.state.notice === text) {
-        this.set({ notice: '' });
+      if (!this.mounted || this.noticeLiveId !== liveId) return;
+      this.noticeLiveId = 0;
+      const patch: Partial<EditorState> = { notice: '' };
+      if (this.state.liveId === liveId) {
+        patch.liveText = '';
       }
+      this.set(patch);
     }, NOTICE_DURATION_MS);
   }
 
@@ -251,8 +277,9 @@ export class EditorStore {
     this.mounted = false;
     this.generation++;
     this.clearNotice();
+    this.announceSave.clear();
     this.compile.dispose();
-    void this.flushPendingSave();
+    void this.flushPendingSave(true);
     this.unlisten?.();
     this.unlisten = null;
     this.set(initialState);
@@ -295,12 +322,16 @@ export class EditorStore {
     return this.dirty.size > 0;
   }
 
-  async flushPendingSave(): Promise<boolean> {
-    await Promise.all(Array.from(this.dirty.keys(), (id) => this.flushProject(id)));
+  async flushPendingSave(quiet = false): Promise<boolean> {
+    if (quiet) {
+      for (const id of this.dirty.keys()) this.announceSave.delete(id);
+    }
+    await Promise.all(Array.from(this.dirty.keys(), (id) => this.flushProject(id, quiet)));
     return !this.hasUnsavedChanges();
   }
 
-  private flushProject(id: string): Promise<void> {
+  private flushProject(id: string, quiet = false): Promise<void> {
+    if (quiet) this.announceSave.delete(id);
     this.cancelSaveTimer(id);
     const writing = this.writes.get(id);
     if (writing) return writing;
@@ -318,16 +349,24 @@ export class EditorStore {
         this.cancelSaveTimer(id);
         try {
           if (!await saveProject(project)) {
-            await this.flushProject(this.keepAsCopy(id));
+            await this.flushProject(this.keepAsCopy(id), true);
             return;
           }
           this.stale.delete(id);
           if (this.dirty.get(id) === project) this.dirty.delete(id);
-          this.saveErrors.delete(id);
-          this.publishSaveError();
+          const hadSaveError = this.saveErrors.delete(id);
+          const shouldConfirm = !this.dirty.has(id) && this.announceSave.delete(id);
+          const confirmSaved = this.mounted && shouldConfirm && (hadSaveError || this.state.activeProject?.id === id);
+          if (confirmSaved) {
+            this.publishSaveError(false);
+            this.confirm('Saved locally', 'ok');
+          } else {
+            this.publishSaveError();
+          }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           this.saveErrors.set(id, `Could not save "${project.name}": ${msg}. Changes kept in this tab; retry with Ctrl+S.`);
+          this.announceSave.add(id);
           this.publishSaveError();
           // A later edit gets its own attempt; a failed revision waits for a retry.
           if (this.dirty.get(id) === project) return;
@@ -350,6 +389,7 @@ export class EditorStore {
     this.dirty.delete(id);
     this.stale.delete(id);
     this.saveErrors.delete(id);
+    this.announceSave.delete(id);
     this.dirty.set(copy.id, copy);
     const active = this.state.activeProject?.id === id;
     const projects = this.includeProject(this.state.projects.filter((p) => p.id !== id), copy);
@@ -368,12 +408,22 @@ export class EditorStore {
     return copy.id;
   }
 
-  private publishSaveError(): void {
+  private publishSaveError(clearLiveOnResolve = true): void {
     const saveError = this.saveErrors.values().next().value ?? '';
     const saving = this.hasUnsavedChanges();
-    if (this.mounted && (saveError !== this.state.saveError || saving !== this.state.saving)) {
-      this.set({ saveError, saving });
+    if (!this.mounted) return;
+    const saveErrorChanged = saveError !== this.state.saveError;
+    if (!saveErrorChanged && saving === this.state.saving) return;
+    const patch: Partial<EditorState> = { saveError, saving };
+    if (saveErrorChanged && saveError) {
+      const liveId = this.state.liveId + 1;
+      patch.liveText = saveError;
+      patch.liveKind = 'error';
+      patch.liveId = liveId;
+    } else if (clearLiveOnResolve && saveErrorChanged && !saveError && this.state.liveText === this.state.saveError) {
+      patch.liveText = '';
     }
+    this.set(patch);
   }
 
   pageHidden = (): void => {
@@ -406,7 +456,7 @@ export class EditorStore {
     const isCurrent = () => generation === this.generation && request === this.openRequest
       && this.canOpen(projectId);
     const outgoing = this.state.activeProject;
-    if (outgoing && outgoing.id !== projectId) await this.flushProject(outgoing.id);
+    if (outgoing && outgoing.id !== projectId) await this.flushProject(outgoing.id, true);
     if (!isCurrent()) return;
 
     // Keep the outgoing document editable until this request can commit.
@@ -425,6 +475,8 @@ export class EditorStore {
 
     const initial = active.files.find((f) => f.path === active.mainFile) ?? active.files[0];
     this.selectionVersion++;
+    const prevNoticeLiveId = this.noticeLiveId;
+    this.clearNotice();
     this.loadDocument(initial);
     this.set({
       activeProject: active,
@@ -434,6 +486,8 @@ export class EditorStore {
       compileMetaText: '',
       pageWarning: false,
       hasLog: false,
+      notice: '',
+      ...(prevNoticeLiveId && this.state.liveId === prevNoticeLiveId ? { liveText: '' } : {}),
     });
     this.views.errors?.clear();
     this.views.preview?.clear();
@@ -487,8 +541,8 @@ export class EditorStore {
     if (!next || next === proj.name) return false;
     const updated = { ...proj, name: next, updatedAt: Date.now() };
     this.updateProject(updated);
-    this.confirm(`Renamed project to "${next}"`, 'ok');
-    await this.flushProject(proj.id);
+    this.status(`Renamed project to "${next}"`, 'ok');
+    await this.flushProject(proj.id, true);
     return true;
   }
 
@@ -528,10 +582,19 @@ export class EditorStore {
       return;
     }
     this.selectionVersion++;
+    const prevNoticeLiveId = this.noticeLiveId;
+    this.clearNotice();
     this.loadDocument();
     this.views.errors?.clear();
     this.views.preview?.clear();
-    this.set({ projects, activeProject: null, activeFilePath: null, hasLog: false });
+    this.set({
+      projects,
+      activeProject: null,
+      activeFilePath: null,
+      hasLog: false,
+      notice: '',
+      ...(prevNoticeLiveId && this.state.liveId === prevNoticeLiveId ? { liveText: '' } : {}),
+    });
     const next = projects[0];
     if (next) {
       await this.openProject(next.id, true);
@@ -547,6 +610,7 @@ export class EditorStore {
     }
     this.dirty.delete(id);
     this.saveErrors.delete(id);
+    this.announceSave.delete(id);
     this.publishSaveError();
     return true;
   }
@@ -559,7 +623,7 @@ export class EditorStore {
     const updated = { ...proj, engine: next, updatedAt: Date.now() };
     this.updateProject(updated);
     this.confirm(`Switched engine to ${next}`, 'neutral');
-    await this.flushProject(proj.id);
+    await this.flushProject(proj.id, true);
   }
 
   async importProjectFile(file: File): Promise<void> {
@@ -587,7 +651,7 @@ export class EditorStore {
       };
       await this.addProject(proj);
       if (generation === this.generation && this.state.activeProject?.id === proj.id) {
-        this.confirm(`Imported "${proj.name}" (${proj.files.length} files)`, 'ok');
+        this.status(`Imported "${proj.name}" (${proj.files.length} files)`, 'ok');
       }
       return;
     }
@@ -616,7 +680,7 @@ export class EditorStore {
       };
       await this.addProject(proj);
       if (generation === this.generation && this.state.activeProject?.id === proj.id) {
-        this.confirm(`Imported "${mainFile}" as new project`, 'ok');
+        this.status(`Imported "${mainFile}" as new project`, 'ok');
       }
       return;
     }
@@ -627,7 +691,7 @@ export class EditorStore {
   exportZip(): void {
     const current = this.state.activeProject;
     if (!current) return;
-    void this.flushPendingSave();
+    void this.flushPendingSave(true);
     try {
       const zipBytes = exportProjectZip(current);
       const copy = new Uint8Array(zipBytes);
@@ -701,6 +765,7 @@ export class EditorStore {
 
     const updated = withFile(proj, path, { text: content, size: fileByteLength(content) });
     this.updateProject(updated);
+    this.announceSave.add(updated.id);
     this.scheduleSave(updated.id);
   }
 
@@ -733,7 +798,7 @@ export class EditorStore {
     const updated = withFiles(proj, [...proj.files, entry]);
     this.updateProject(updated, {}, entry);
     this.confirm(`Created ${raw}`, 'ok');
-    await this.flushProject(proj.id);
+    await this.flushProject(proj.id, true);
   }
 
   async renameFile(nextPath: string): Promise<void> {
@@ -765,7 +830,7 @@ export class EditorStore {
     }
     this.updateProject(updated, {}, updated.files.find((f) => f.path === next));
     this.confirm(`Renamed ${oldPath} to ${next}`, 'ok');
-    await this.flushProject(proj.id);
+    await this.flushProject(proj.id, true);
   }
 
   async setMainFile(): Promise<void> {
@@ -781,7 +846,7 @@ export class EditorStore {
     const updated = { ...proj, mainFile: path, updatedAt: Date.now() };
     this.updateProject(updated);
     this.confirm(`Set ${path} as main entry file`, 'ok');
-    await this.flushProject(proj.id);
+    await this.flushProject(proj.id, true);
   }
 
   async deleteActiveFile(): Promise<void> {
@@ -801,7 +866,7 @@ export class EditorStore {
     }
     this.updateProject({ ...withFiles(proj, remaining), mainFile }, {}, remaining.find((f) => f.path === mainFile));
     this.confirm(`Deleted ${path}`, 'ok');
-    await this.flushProject(proj.id);
+    await this.flushProject(proj.id, true);
   }
 
   async addUploadedFiles(fileList: FileList | File[]): Promise<void> {
@@ -899,7 +964,7 @@ export class EditorStore {
         }
         this.updateProject(updated);
       }
-      await this.flushProject(proj.id);
+      await this.flushProject(proj.id, true);
     }
   }
 }

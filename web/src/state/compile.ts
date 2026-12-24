@@ -5,7 +5,7 @@ import {
   type CompileResult,
 } from '../api';
 import { CompileCooldown } from '../compileCooldown';
-import { formatBytes, MAX_REQUEST_BYTES } from '../validation';
+import { estimateCompileRequestBytes, formatBytes, MAX_REQUEST_BYTES } from '../validation';
 import type { EditorStore } from './store';
 import { formatDuration } from './updates';
 
@@ -49,14 +49,14 @@ export class CompileController {
       () => {
         const rem = this.cooldown.remainingSeconds();
         const { generation, selectionVersion } = this.store;
-        void this.store.flushPendingSave().then((saved) => {
+        void this.store.flushPendingSave(true).then((saved) => {
           if (saved && generation === this.store.generation && selectionVersion === this.store.selectionVersion) {
             this.store.confirm(`Saved locally (retry compile in ${rem}s)`, 'neutral');
           }
         });
       },
       () => {
-        void this.store.flushPendingSave();
+        void this.store.flushPendingSave(true);
         void this.trigger();
       },
     );
@@ -90,7 +90,7 @@ export class CompileController {
       const project = store.state.activeProject;
       if (!project) break;
 
-      const total = project.files.reduce((sum, f) => sum + f.size, 0);
+      const total = estimateCompileRequestBytes(project.files, project.engine, project.mainFile);
       if (total > MAX_REQUEST_BYTES) {
         const message = `Project size (${formatBytes(total)}) exceeds 10 MB limit`;
         store.set({ compileProblem: message });
@@ -99,11 +99,12 @@ export class CompileController {
       }
 
       store.set({ compiling: true });
+      store.views.errors?.beginCompile();
       this.syncCooldownState();
       store.status(`Compiling ${project.mainFile} with ${project.engine}...`);
 
       try {
-        await store.flushPendingSave();
+        await store.flushPendingSave(true);
         if (!isCurrent()) continue;
         const current = store.state.activeProject!;
 
@@ -114,9 +115,23 @@ export class CompileController {
 
         if (res.pdfBase64) {
           const bytes = decodeBase64ToBytes(res.pdfBase64);
-          await store.views.preview?.renderBytes(bytes, current.mainFile, store.state.hasCompiledOnce);
+          const rendered = store.views.preview
+            ? await store.views.preview.renderBytes(bytes, current.mainFile, store.state.hasCompiledOnce)
+            : true;
           if (!isCurrent()) continue;
-          store.set({ hasCompiledOnce: true });
+          if (rendered) {
+            const now = new Date().toLocaleTimeString();
+            const dur = formatDuration(res.durationMs);
+            const pagesText = res.pages === 1 ? '1 page' : `${res.pages} pages`;
+            const rssText = res.peakRssKb > 0 ? ` · ${Math.round(res.peakRssKb / 1024)} MB RSS` : '';
+            store.set({
+              hasCompiledOnce: true,
+              compileMetaText: `${res.engine} · ${now} (${dur}) · ${pagesText}${rssText}`,
+              pageWarning: res.pages > 1,
+            });
+          } else {
+            store.set({ pageWarning: false });
+          }
         }
       } catch (err) {
         if (generation !== store.generation) return;
@@ -160,14 +175,8 @@ export class CompileController {
 
   private applyResult(res: CompileResult): void {
     const store = this.store;
-    const now = new Date().toLocaleTimeString();
-    const dur = formatDuration(res.durationMs);
-    const pagesText = res.pages === 1 ? '1 page' : `${res.pages} pages`;
-    const rssText = res.peakRssKb > 0 ? ` · ${Math.round(res.peakRssKb / 1024)} MB RSS` : '';
 
     store.set({
-      compileMetaText: `${res.engine} · ${now} (${dur}) · ${pagesText}${rssText}`,
-      pageWarning: res.pages > 1,
       compileProblem: res.ok ? '' : res.errors.length === 1 ? '1 error' : res.errors.length ? `${res.errors.length} errors` : 'Compile failed',
     });
 

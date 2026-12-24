@@ -2,6 +2,26 @@ export const MAX_REQUEST_BYTES = 10 * 1024 * 1024;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
 export const MAX_FILES = 50;
 export const MAX_PATH_DEPTH = 4;
+/** Conservative multipart framing overhead for /api/compile requests. */
+export const MULTIPART_BASE_OVERHEAD_BYTES = 256;
+export const MULTIPART_PER_FILE_OVERHEAD_BYTES = 256;
+
+export function estimateCompileRequestBytes(
+  files: ReadonlyArray<{ path: string; size: number }>,
+  engine = 'pdflatex',
+  mainFile = 'main.tex',
+): number {
+  if (files.length === 0) return 0;
+  const enc = new TextEncoder();
+  const manifestBytes = enc.encode(
+    JSON.stringify({ engine, mainFile, paths: files.map((f) => f.path) }),
+  ).byteLength;
+  let total = MULTIPART_BASE_OVERHEAD_BYTES + manifestBytes;
+  for (const f of files) {
+    total += f.size + MULTIPART_PER_FILE_OVERHEAD_BYTES + enc.encode(f.path).byteLength;
+  }
+  return total;
+}
 
 const TEXT_EXTENSIONS = new Set(['.tex', '.cls', '.sty', '.bib']);
 const BINARY_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.pdf']);
@@ -84,17 +104,29 @@ export function formatLimitSize(bytes: number): string {
   return mb.toFixed(1);
 }
 
-export function formatProjectLimits(fileCount: number, totalBytes: number): ProjectLimitsDisplay {
+export function formatProjectLimits(
+  fileCount: number,
+  totalBytes: number,
+  requestBytes?: number,
+): ProjectLimitsDisplay {
+  const effectiveBytes = requestBytes ?? (
+    fileCount > 0
+      ? totalBytes + MULTIPART_BASE_OVERHEAD_BYTES + fileCount * MULTIPART_PER_FILE_OVERHEAD_BYTES
+      : totalBytes
+  );
   const overFiles = fileCount > MAX_FILES;
-  const overSize = totalBytes > MAX_REQUEST_BYTES;
+  const overSize = effectiveBytes > MAX_REQUEST_BYTES;
   const overLimit = overFiles || overSize;
+  const overheadOnly = overSize && totalBytes <= MAX_REQUEST_BYTES;
   const reason = overFiles && overSize
     ? 'Over file and size limits'
     : overFiles
       ? 'Over file limit'
-      : overSize
-        ? 'Over size limit'
-        : '';
+      : overheadOnly
+        ? 'Over size limit (includes request overhead)'
+        : overSize
+          ? 'Over size limit'
+          : '';
   return {
     countText: `${fileCount} of ${MAX_FILES} files`,
     sizeText: `${formatLimitSize(totalBytes)} of 10 MB`,

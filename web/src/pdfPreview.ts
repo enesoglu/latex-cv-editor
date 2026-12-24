@@ -102,7 +102,7 @@ export class PdfPreview {
     this.resizeObserver.observe(this.scrollEl);
   }
 
-  async renderBytes(bytes: Uint8Array, filename: string, preserveScroll: boolean): Promise<void> {
+  async renderBytes(bytes: Uint8Array, filename: string, preserveScroll: boolean): Promise<boolean> {
     const seq = ++this.renderSeq;
     this.disposeCurrentDoc();
     const prevTop = preserveScroll ? this.scrollEl.scrollTop : 0;
@@ -120,18 +120,20 @@ export class PdfPreview {
       const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes) });
       this.currentLoadingTask = loadingTask;
       const doc = await loadingTask.promise;
-      if (seq !== this.renderSeq) return;
+      if (seq !== this.renderSeq) return false;
 
       this.currentDoc = doc;
 
       await this.renderDocumentInternal(doc, seq, prevTop, prevLeft);
+      return seq === this.renderSeq;
     } catch (err) {
-      if (seq !== this.renderSeq) return;
+      if (seq !== this.renderSeq) return false;
       this.disposeCurrentDoc();
       const msg = err instanceof Error ? err.message : String(err);
       this.pagesEl.replaceChildren();
       this.metaEl.textContent = 'Error';
       this.showMessage(`Failed to render PDF: ${msg}`);
+      return false;
     }
   }
 

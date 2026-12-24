@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { totalProjectBytes } from '../storage';
-import { formatBytes, formatProjectLimits, MAX_FILES } from '../validation';
+import { estimateCompileRequestBytes, formatBytes, formatProjectLimits, MAX_FILES } from '../validation';
 import type { EditAction } from './ActionDialog';
 import { useOutsidePress } from './useOutsidePress';
 import { useEditorState, useStore } from './useStore';
@@ -26,7 +26,11 @@ export function FilesPane({ onAction, onCode }: {
   const isMain = activeFilePath === project?.mainFile;
   const canAdd = !!project && files.length < MAX_FILES;
   const canDelete = !!activeFilePath && files.length > 1;
-  const limits = formatProjectLimits(files.length, project ? totalProjectBytes(project) : 0);
+  const limits = formatProjectLimits(
+    files.length,
+    project ? totalProjectBytes(project) : 0,
+    project ? estimateCompileRequestBytes(project.files, project.engine, project.mainFile) : 0,
+  );
 
   function close() {
     summary.current?.focus();

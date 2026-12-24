@@ -60,8 +60,8 @@ export function Topbar({ view, onView, onAction }: {
         onClick={() => void store.compile.trigger()}>{state.recompileLabel}</button>
       <ThemeButton />
       <a className="home-link" href="https://enesoglu.com">enesoglu</a>
-      <span className={`status-msg ${failure ? 'error' : state.statusKind}`} id="status-msg" role="status">
-        {state.saveError || state.statusText}
+      <span className={`status-msg ${state.liveKind}`} id="status-msg" role="status">
+        {state.liveText ? <span key={state.liveId}>{state.liveText}</span> : null}
       </span>
     </header>
   );

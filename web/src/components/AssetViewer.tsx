@@ -37,8 +37,24 @@ export function AssetViewer({ file }: { file: ProjectFile }) {
         type="button"
         className="btn btn-primary"
         onClick={() => {
-          void navigator.clipboard?.writeText(snippet);
-          store.confirm(`Copied snippet for ${file.path}`);
+          const generation = store.generation;
+          const selection = store.selectionVersion;
+          void (async () => {
+            if (!navigator.clipboard?.writeText) {
+              store.status(`Could not copy snippet for ${file.path}: clipboard unavailable.`, 'error');
+              return;
+            }
+            try {
+              await navigator.clipboard.writeText(snippet);
+              if (generation === store.generation && selection === store.selectionVersion) {
+                store.confirm(`Copied snippet for ${file.path}`);
+              }
+            } catch {
+              if (generation === store.generation && selection === store.selectionVersion) {
+                store.status(`Could not copy snippet for ${file.path}.`, 'error');
+              }
+            }
+          })();
         }}
       >
         Copy LaTeX snippet

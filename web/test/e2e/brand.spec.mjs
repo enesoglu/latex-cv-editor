@@ -3,6 +3,7 @@ import {
   dbActiveId,
   dbMainText,
   editName,
+  failedCompileResult,
   fileItem,
   menuClick,
   okCompileResult,
@@ -258,20 +259,30 @@ test('shows quiet main label on the main file for sighted users and screen reade
   await expect(fileItem(page, 'main.tex').locator('.file-main')).toHaveCount(0);
 });
 
-test('shows multi-page CV warning without opening the log and hides it for one page', async ({ page }) => {
+test('shows multi-page CV warning without opening the log, keeps it on failed recompile, and hides it for one page', async ({ page }) => {
   await openApp(page, {
-    compile: ({ manifest, index }) => ({
-      json: okCompileResult({ manifest, pages: index === 0 ? 2 : 1 }),
-    }),
+    compile: ({ manifest, index }) => {
+      if (index === 0) return { json: okCompileResult({ manifest, pages: 2 }) };
+      if (index === 1) return { json: failedCompileResult() };
+      return { json: okCompileResult({ manifest, pages: 1 }) };
+    },
   });
   await expect(page.locator('#error-panel-body')).toBeHidden();
   await expect(page.locator('#page-warning')).toBeVisible();
   await expect(page.locator('#page-warning')).toContainText('⚠');
   await expect(page.locator('#page-warning')).toContainText('CV is more than one page');
+  await expect(page.locator('#compile-meta')).toContainText('2 pages');
+  const twoPageMeta = await page.locator('#compile-meta').textContent();
+
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await expect(page.locator('#page-warning')).toBeVisible();
+  await expect(page.locator('#compile-meta')).toHaveText(twoPageMeta);
 
   await page.locator('#recompile-btn').click();
   await expect(page.locator('#recompile-btn')).toBeEnabled();
   await expect(page.locator('#page-warning')).toBeHidden();
+  await expect(page.locator('#compile-meta')).toContainText('1 page');
 });
 
 test('shows file count and size limits at the end of the file list and flags when passed', async ({ page }) => {
@@ -321,15 +332,65 @@ test('error and log panel opens and closes anytime on desktop and shows last PDF
   await expect(page.locator('#error-panel-body')).toBeVisible();
 });
 
-test('shows visible confirmations for actions, clears them after ~4s, and keeps errors', async ({ page }) => {
+test('preserves expand and collapse choices made while a compile is running', async ({ page }) => {
+  let releaseFirst;
+  let releaseSecond;
+  const holdFirst = new Promise((resolve) => { releaseFirst = resolve; });
+  const holdSecond = new Promise((resolve) => { releaseSecond = resolve; });
+
+  await openApp(page, {
+    compile: ({ manifest, index }) => {
+      if (index === 1) return { hold: holdFirst, then: { json: okCompileResult({ manifest }) } };
+      if (index === 2) return { hold: holdSecond, then: { json: failedCompileResult() } };
+      return { json: okCompileResult({ manifest }) };
+    },
+  });
+
+  const toggle = page.locator('#toggle-error-panel-btn');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  // Expand while a successful compile is in flight: stays expanded on completion.
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#recompile-btn')).toBeDisabled();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  releaseFirst();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#error-panel-body')).toBeVisible();
+  await expect(page.locator('#full-log-view')).toBeVisible();
+
+  // Collapse while a failing compile is in flight: stays collapsed on completion.
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#recompile-btn')).toBeDisabled();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  releaseSecond();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#error-panel-body')).toBeHidden();
+  await expect(page.locator('#error-count-badge')).toHaveText('2 errors');
+});
+
+test('shows visible confirmations for actions, announces once per action with repeat and expiry, and keeps errors', async ({ page }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openApp(page);
   const bar = page.locator('.bar-status');
 
-  // Saved
+  await page.evaluate(() => {
+    const el = document.getElementById('status-msg');
+    window.__liveUpdates = [];
+    new MutationObserver(() => {
+      window.__liveUpdates.push(el.textContent);
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+
+  // Autosave emits a timed and announced confirmation after persistence.
   await page.keyboard.insertText('% saved check\n');
   await waitForDb(page, (db) => dbMainText(db).includes('% saved check'));
-  await expect(bar).toContainText('Saved');
+  await expect(bar).toHaveAttribute('data-notice', 'true');
+  await expect(bar).toContainText('Saved locally');
+  await expect(status(page)).toHaveText('Saved locally');
 
   // Engine changed
   await page.locator('#project-menu-trigger').click();
@@ -361,7 +422,7 @@ test('shows visible confirmations for actions, clears them after ~4s, and keeps 
   expect(download.suggestedFilename()).toBe('modern-cv.zip');
   await expect(bar).toContainText('Exported modern-cv.zip');
 
-  // Snippet copied + auto-clear after ~4s + announced once + errors stay
+  // Snippet copied + exact single live update per action + repeat + expiry + independent errors
   await page.setInputFiles('#asset-upload-input', {
     name: 'photo.png', mimeType: 'image/png', buffer: pngBytes(4, 4),
   });
@@ -373,18 +434,69 @@ test('shows visible confirmations for actions, clears them after ~4s, and keeps 
   await expect(page.locator('[role="status"]')).toHaveCount(1);
 
   await page.clock.install();
-  const beforeCopy = await page.evaluate(() => window.__statuses.length);
+  await page.evaluate(() => { window.__liveUpdates = []; });
   await page.evaluate(() => {
     document.querySelector('#asset-viewer button').click();
   });
   await expect(bar).toContainText('Copied snippet for photo.png');
-  const afterCopy = await page.evaluate(() => window.__statuses.length);
-  expect(afterCopy).toBeGreaterThan(beforeCopy);
+  await expect.poll(() => page.evaluate(() => window.__liveUpdates)).toEqual([
+    'Copied snippet for photo.png',
+  ]);
+  await expect(page.locator('#project-menu-panel')).toContainText('Copied snippet for photo.png');
 
+  // Repeat the same copy before expiry: produces one fresh live update.
+  await page.evaluate(() => {
+    document.querySelector('#asset-viewer button').click();
+  });
+  await expect.poll(() => page.evaluate(() => window.__liveUpdates)).toEqual([
+    'Copied snippet for photo.png',
+    'Copied snippet for photo.png',
+  ]);
+
+  // Expiry clears top-bar notice, Project menu confirmation, and live region.
   await page.clock.runFor(4100);
   await expect(bar).not.toContainText('Copied snippet for photo.png');
+  await expect(bar).toHaveAttribute('data-notice', 'false');
   await expect(bar).toContainText('Saved');
-  expect(await page.evaluate(() => window.__statuses.length)).toBe(afterCopy);
+  await expect(page.locator('#project-menu-panel')).not.toContainText('Copied snippet for photo.png');
+  await expect(status(page)).toHaveText('');
+  await expect.poll(() => page.evaluate(() => window.__liveUpdates)).toEqual([
+    'Copied snippet for photo.png',
+    'Copied snippet for photo.png',
+    '',
+  ]);
+
+  // Repeat copy after expiry: produces one fresh live update again.
+  await page.evaluate(() => {
+    document.querySelector('#asset-viewer button').click();
+  });
+  await expect(bar).toContainText('Copied snippet for photo.png');
+  await expect.poll(() => page.evaluate(() => window.__liveUpdates)).toEqual([
+    'Copied snippet for photo.png',
+    'Copied snippet for photo.png',
+    '',
+    'Copied snippet for photo.png',
+  ]);
+
+  await page.clock.runFor(4100);
+  await expect(bar).toHaveAttribute('data-notice', 'false');
+
+  // Project rename keeps its status-only behavior without adding a top-bar notice.
+  await editName(page, 'project', 'rename-project-btn', 'Updated CV');
+  await expect(status(page)).toHaveText('Renamed project to "Updated CV"');
+  await expect(bar).toHaveAttribute('data-notice', 'false');
+
+  // Mixed upload keeps the skipped-file error alongside the upload confirmation and through expiry.
+  await page.setInputFiles('#asset-upload-input', [
+    { name: 'bad.xyz', mimeType: 'text/plain', buffer: Buffer.from('bad') },
+    { name: 'extra.tex', mimeType: 'text/x-tex', buffer: Buffer.from('% extra\n') },
+  ]);
+  await expect(bar).toContainText('Skipped "bad.xyz"');
+  await expect(bar).toContainText('Added 1 file to project');
+  await page.clock.runFor(4100);
+  await expect(bar).not.toContainText('Added 1 file to project');
+  await expect(bar).toContainText('Skipped "bad.xyz"');
+  await expect(page.locator('#project-menu-panel')).toContainText('Skipped "bad.xyz"');
 
   await page.setInputFiles('#project-import-input', {
     name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a cv'),
@@ -394,7 +506,7 @@ test('shows visible confirmations for actions, clears them after ~4s, and keeps 
   await expect(bar).toContainText('Import failed:');
 });
 
-test('shows visible Unsaved changes warning with Try again after a failed save', async ({ page }) => {
+test('shows visible Unsaved changes warning with keyboard Try again, announces save, and restores focus', async ({ page }) => {
   await openApp(page);
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -412,10 +524,80 @@ test('shows visible Unsaved changes warning with Try again after a failed save',
   await expect(page.locator('#retry-save-btn')).toBeVisible();
 
   await page.evaluate(() => window.restorePut());
-  await page.locator('#retry-save-btn').click();
+  await page.locator('#retry-save-btn').focus();
+  await page.keyboard.press('Enter');
   await expect(warning).toBeHidden();
-  await expect(page.locator('.bar-status')).toContainText('Saved');
+  await expect(page.locator('.bar-status')).toHaveAttribute('data-notice', 'true');
+  await expect(page.locator('.bar-status')).toContainText('Saved locally');
+  await expect(status(page)).toHaveText('Saved locally');
+  await expect(page.locator('.cm-content')).toBeFocused();
   await waitForDb(page, (db) => dbMainText(db).includes('% unsaved visible'));
+});
+
+test('keeps export confirmation visible and announced alongside a save error on mobile views', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'projects') throw new DOMException('Synthetic write failure', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('% mobile unsaved');
+  await expect(page.locator('#save-warning')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Files', exact: true }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    menuClick(page, 'project', 'export-zip-btn'),
+  ]);
+  expect(download.suggestedFilename()).toBe('modern-cv.zip');
+  await expect(page.locator('#save-warning')).toBeVisible();
+  await expect(page.locator('.bar-status')).toBeVisible();
+  await expect(page.locator('.bar-status')).toContainText('Exported modern-cv.zip');
+  await expect(status(page)).toHaveText('Exported modern-cv.zip');
+
+  await page.getByRole('button', { name: 'PDF', exact: true }).click();
+  await expect(page.locator('.bar-status')).toBeVisible();
+  await expect(page.locator('.bar-status')).toContainText('Exported modern-cv.zip');
+});
+
+test('reports clipboard failure instead of confirming Copied', async ({ page }) => {
+  await openApp(page);
+  await page.setInputFiles('#asset-upload-input', {
+    name: 'photo.png', mimeType: 'image/png', buffer: pngBytes(4, 4),
+  });
+  await expect(page.locator('#asset-viewer h4')).toHaveText('photo.png');
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')) },
+    });
+  });
+  await page.getByRole('button', { name: 'Copy LaTeX snippet' }).click();
+  await expect(page.locator('.bar-status')).toContainText('Could not copy snippet for photo.png');
+  await expect(page.locator('.bar-status')).not.toContainText('Copied');
+  await expect(status(page)).toContainText('Could not copy snippet for photo.png');
+});
+
+test('clears a previous project notice when opening another project', async ({ page }) => {
+  await openApp(page);
+  await menuClick(page, 'project', 'duplicate-project-btn');
+  await expect(page.locator('.project-title')).toHaveText('Modern CV (Copy)');
+
+  await page.locator('#project-menu-trigger').click();
+  await page.selectOption('#engine-select', 'xelatex');
+  await expect(page.locator('.bar-status')).toContainText('Switched engine to xelatex');
+
+  await page.locator('#project-menu-trigger').click();
+  await page.selectOption('#project-select', { label: 'Modern CV' });
+  await expect(page.locator('.project-title')).toHaveText('Modern CV');
+  await expect(page.locator('.bar-status')).not.toContainText('Switched engine to xelatex');
+  await expect(page.locator('.bar-status')).toHaveAttribute('data-notice', 'false');
 });
 
 test('template cards name their engine in quiet text and phone menu shows zoom level', async ({ page }) => {

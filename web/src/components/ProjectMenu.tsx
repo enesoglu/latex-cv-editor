@@ -100,7 +100,10 @@ export function ProjectMenu({ onAction, onView }: {
           <button type="button" onClick={() => run(() => { showPdf(); store.views.preview?.zoomIn(); })}>Zoom in</button>
         </div>
         <div className="menu-info">
-          <span>{state.statusText}</span>
+          {state.notice && <span>{state.notice}</span>}
+          {state.statusText && (state.statusKind === 'error' || !state.notice) && (
+            <span>{state.statusText}</span>
+          )}
           <a className="privacy-link" href="/privacy" target="_blank" rel="noopener">Privacy</a>
           <a className="phone-home" href="https://enesoglu.com">enesoglu</a>
         </div>

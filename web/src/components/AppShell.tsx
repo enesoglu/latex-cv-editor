@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { initSplitters } from '../splitters';
 import { EditorPane } from './EditorPane';
 import { FilesPane } from './FilesPane';
@@ -8,11 +8,75 @@ import { TemplateModal } from './TemplateModal';
 import { Topbar, type PhoneView } from './Topbar';
 import { useEditorState, useStore } from './useStore';
 
+function isVisibleFocusable(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !el.isConnected) return false;
+  if ('disabled' in el && (el as HTMLButtonElement).disabled) return false;
+  return el.getClientRects().length > 0;
+}
+
+function focusControlInView(view: PhoneView): void {
+  const candidates: Array<HTMLElement | null> =
+    view === 'Files'
+      ? [
+          document.querySelector<HTMLElement>('#file-list .file-item.active'),
+          document.querySelector<HTMLElement>('#file-list .file-item'),
+          document.getElementById('file-menu-trigger'),
+        ]
+      : view === 'PDF'
+        ? [
+            document.getElementById('pdf-download-btn'),
+            document.getElementById('pdf-zoom-fit'),
+            document.querySelector<HTMLElement>('.phone-views button[aria-pressed="true"]'),
+          ]
+        : [
+            document.querySelector<HTMLElement>('#asset-viewer:not(.hidden) button'),
+            document.querySelector<HTMLElement>('#editor-host:not(.hidden) .cm-content'),
+            document.getElementById('recompile-btn'),
+          ];
+
+  for (const el of candidates) {
+    if (isVisibleFocusable(el)) {
+      el.focus();
+      return;
+    }
+  }
+  const fallback = document.getElementById('project-menu-trigger');
+  if (isVisibleFocusable(fallback)) fallback.focus();
+}
+
+function SaveWarning({ onRetry, viewRef }: {
+  onRetry: () => void;
+  viewRef: { current: PhoneView };
+}) {
+  const retryBtnRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    return () => {
+      if (document.activeElement === retryBtnRef.current) {
+        focusControlInView(viewRef.current);
+      }
+    };
+  }, [viewRef]);
+
+  return (
+    <div className="save-warning" id="save-warning">
+      <span className="failure"><span aria-hidden="true">⚠ </span>Unsaved changes</span>
+      <span className="save-warning-hint">Could not save in browser. Press Ctrl+S or try again.</span>
+      <button ref={retryBtnRef} className="plain save-retry-btn" id="retry-save-btn" type="button"
+        onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 /** Keep all three pane instances mounted when switching phone views. */
 export function AppShell() {
   const store = useStore();
   const state = useEditorState();
   const [view, setView] = useState<PhoneView>('Code');
+  const viewRef = useRef<PhoneView>(view);
+  viewRef.current = view;
   const [action, setAction] = useState<EditAction | null>(null);
   const hasSaveError = Boolean(state.saveError);
   useEffect(() => {
@@ -30,14 +94,7 @@ export function AppShell() {
     <div className="app-shell" data-view={view} data-save-error={hasSaveError || undefined}>
       <Topbar view={view} onView={setView} onAction={setAction} />
       {hasSaveError && (
-        <div className="save-warning" id="save-warning">
-          <span className="failure"><span aria-hidden="true">⚠ </span>Unsaved changes</span>
-          <span className="save-warning-hint">Could not save in browser. Press Ctrl+S or try again.</span>
-          <button className="plain save-retry-btn" id="retry-save-btn" type="button"
-            onClick={() => void store.flushPendingSave()}>
-            Try again
-          </button>
-        </div>
+        <SaveWarning onRetry={() => void store.flushPendingSave()} viewRef={viewRef} />
       )}
       <main className="workspace" id="workspace">
         <FilesPane onAction={setAction} onCode={() => setView('Code')} />

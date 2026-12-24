@@ -354,8 +354,19 @@ summary::-webkit-details-marker { display: none; }
   .app-shell:not([data-view='Code']) .bar-status:not(:has(.failure)):not([data-retrying='true']):not([data-notice='true']) { display: none; }
   .app-shell:not([data-view='Code']) .bar-status { top: 77px; background: var(--paper); }
   .save-warning { padding: 4px 20px; }
-  .app-shell[data-save-error='true'] .bar-status { top: 136px; }
-  .app-shell[data-save-error='true']:not([data-view='Code']) .bar-status { display: none; }
+  .app-shell[data-save-error='true'] .bar-status {
+    top: 77px;
+    left: 20px;
+    right: 20px;
+    max-width: none;
+    min-height: 28px;
+    align-items: center;
+    background: var(--paper);
+  }
+  .app-shell[data-save-error='true']:not([data-view='Code']) .bar-status:not([data-notice='true']):not([data-retrying='true']) { display: none; }
+  .app-shell[data-save-error='true'][data-view='Code'] .save-warning,
+  .app-shell[data-save-error='true']:has(.bar-status[data-notice='true']) .save-warning,
+  .app-shell[data-save-error='true']:has(.bar-status[data-retrying='true']) .save-warning { margin-top: 28px; }
   .topbar #recompile-btn, .topbar #pdf-download-btn {
     position: fixed;
     inset: auto 20px max(20px, env(safe-area-inset-bottom));

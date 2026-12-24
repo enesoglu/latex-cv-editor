@@ -18,6 +18,7 @@ export class ErrorPanel {
   readonly logDetails: HTMLElement;
 
   private collapsed = true;
+  private userChoseCollapse = false;
   private showFullLog = false;
   private lastLog = '';
   private currentErrors: CompileError[] = [];
@@ -59,6 +60,7 @@ export class ErrorPanel {
       if (this.collapsed) {
         this.collapsed = false;
         this.showFullLog = true;
+        this.userChoseCollapse = true;
       } else {
         this.showFullLog = !this.showFullLog;
       }
@@ -67,32 +69,41 @@ export class ErrorPanel {
 
     this.toggleCollapseBtn.addEventListener('click', () => {
       this.collapsed = !this.collapsed;
+      this.userChoseCollapse = true;
       this.render();
     });
 
     this.render();
   }
 
+  beginCompile(): void {
+    this.userChoseCollapse = false;
+  }
+
   updateFromCompile(res: CompileResult, hasPreview: boolean): void {
     this.currentErrors = res.errors ?? [];
     this.lastLog = res.fullLog || res.logTail || '';
     this.showLastPreview = !res.ok && hasPreview;
+    const preserveCollapsed = this.userChoseCollapse;
+    this.userChoseCollapse = false;
 
     if (!res.ok || this.currentErrors.length > 0) {
-      this.collapsed = false;
+      if (!preserveCollapsed) this.collapsed = false;
       this.showFullLog = false;
     } else {
-      this.collapsed = true;
+      if (!preserveCollapsed) this.collapsed = true;
       this.showFullLog = this.lastLog.length > 0;
     }
     this.render();
   }
 
   showServerError(message: string): void {
+    const preserveCollapsed = this.userChoseCollapse;
+    this.userChoseCollapse = false;
     this.showLastPreview = false;
     this.currentErrors = [{ line: 0, message }];
     this.lastLog = message;
-    this.collapsed = false;
+    if (!preserveCollapsed) this.collapsed = false;
     this.showFullLog = false;
     this.render();
   }
@@ -101,6 +112,7 @@ export class ErrorPanel {
     if (!this.lastLog) return;
     this.collapsed = false;
     this.showFullLog = true;
+    this.userChoseCollapse = true;
     this.render();
   }
 
@@ -109,6 +121,7 @@ export class ErrorPanel {
     this.lastLog = '';
     this.showFullLog = false;
     this.collapsed = true;
+    this.userChoseCollapse = false;
     this.showLastPreview = false;
     this.render();
   }
