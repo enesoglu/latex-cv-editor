@@ -1,14 +1,16 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { initSplitters } from '../splitters';
 import { EditorPane } from './EditorPane';
 import { FilesPane } from './FilesPane';
 import { PreviewPane } from './PreviewPane';
-import { StatusBar } from './StatusBar';
+import { ActionDialog, type EditAction } from './ActionDialog';
 import { TemplateModal } from './TemplateModal';
-import { Topbar } from './Topbar';
+import { Topbar, type PhoneView } from './Topbar';
 
-/** The whole editor layout: top bar, three panes with splitters, status bar. */
+/** Keep all three pane instances mounted when switching phone views. */
 export function AppShell() {
+  const [view, setView] = useState<PhoneView>('Code');
+  const [action, setAction] = useState<EditAction | null>(null);
   useEffect(() => {
     const dispose = initSplitters({
       workspace: document.getElementById('workspace')!,
@@ -21,17 +23,17 @@ export function AppShell() {
   }, []);
 
   return (
-    <div className="app-shell">
-      <Topbar />
+    <div className="app-shell" data-view={view}>
+      <Topbar view={view} onView={setView} onAction={setAction} />
       <main className="workspace" id="workspace">
-        <FilesPane />
-        <div className="splitter" id="splitter-left" role="separator" aria-orientation="vertical"></div>
+        <FilesPane onAction={setAction} onCode={() => setView('Code')} />
+        <div className="splitter" id="splitter-left" role="separator" aria-label="Resize files" aria-orientation="vertical" tabIndex={0}></div>
         <EditorPane />
-        <div className="splitter" id="splitter-right" role="separator" aria-orientation="vertical"></div>
+        <div className="splitter" id="splitter-right" role="separator" aria-label="Resize PDF" aria-orientation="vertical" tabIndex={0}></div>
         <PreviewPane />
       </main>
-      <StatusBar />
       <TemplateModal />
+      {action && <ActionDialog action={action} close={() => setAction(null)} />}
     </div>
   );
 }

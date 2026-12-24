@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
-  acceptPrompt, dbActiveId, dbMainText, dbProject, editorText, fileItem,
-  openApp, readDb, status, stubApi, waitForDb,
+  dbActiveId, dbMainText, dbProject, editName, editorText, fileItem,
+  menuClick, openApp, readDb, status, stubApi, waitForDb,
 } from './helpers.mjs';
 
 const editor = (page) => page.locator('.cm-content');
@@ -11,11 +11,16 @@ const textIn = (db, id) => dbProject(db, id)?.files.find((file) => file.path ===
 const otherProject = (page) => projectSelect(page).locator('option').nth(1).getAttribute('value');
 
 async function duplicate(page) {
-  await page.locator('#duplicate-project-btn').click();
+  await menuClick(page, 'project', 'duplicate-project-btn');
   await expect(projectSelect(page).locator('option:checked')).toContainText('(Copy)');
   await expect(status(page)).toHaveText('Compiled main.tex successfully');
   await expect(recompile(page)).toBeEnabled();
   return dbActiveId(await readDb(page));
+}
+
+async function confirmDelete(page, menu, target) {
+  await menuClick(page, menu, `delete-${target}-btn`);
+  await page.getByRole('dialog', { name: `Delete ${target}` }).getByRole('button', { name: 'Delete', exact: true }).click();
 }
 
 async function holdWrite(page, store) {
@@ -66,8 +71,7 @@ async function upload(page, name) {
 test('rename cannot overwrite text typed during its IndexedDB write', async ({ page }) => {
   await openApp(page);
   const write = await holdWrite(page, 'projects');
-  acceptPrompt(page, 'Renamed');
-  await page.locator('#rename-project-btn').click();
+  await editName(page, 'project', 'rename-project-btn', 'Renamed');
   await write.started();
   await type(page, 'DURING RENAME');
   await write.finish();
@@ -106,13 +110,13 @@ for (const mode of ['clean', 'pending', 'in-flight']) {
     await openApp(page);
     const copy = await duplicate(page);
     const write = mode === 'in-flight' ? await holdWrite(page, 'projects') : null;
-    acceptPrompt(page);
     if (mode === 'pending') {
-      await page.evaluate(() => {
-        document.querySelector('.cm-content').focus();
-        document.execCommand('insertText', false, '%% AT DELETE\n');
-        document.querySelector('#delete-project-btn').click();
-      });
+      await suspendDebounce(page);
+      await type(page, 'AT DELETE');
+      await expect(editor(page)).toContainText('AT DELETE');
+      expect(textIn(await readDb(page), copy)).not.toContain('AT DELETE');
+      await confirmDelete(page, 'project', 'project');
+      await page.evaluate(() => window.restoreDebounce());
     } else {
       if (write) {
         await type(page, 'IN FLIGHT AT DELETE');
@@ -125,7 +129,7 @@ for (const mode of ['clean', 'pending', 'in-flight']) {
           };
         });
       }
-      await page.locator('#delete-project-btn').click();
+      await confirmDelete(page, 'project', 'project');
       if (write) {
         expect(await page.evaluate(() => Boolean(window.projectDeleteStarted))).toBe(false);
         await write.finish();
@@ -239,7 +243,7 @@ test('rejected writes show a save error, allow ZIP recovery, and retry on save',
   expect(await editorText(page)).toContain('RECOVER FROM QUOTA');
   expect(dbMainText(await readDb(page))).not.toContain('RECOVER FROM QUOTA');
   const download = page.waitForEvent('download');
-  await page.locator('#export-zip-btn').click();
+  await menuClick(page, 'project', 'export-zip-btn');
   const zip = await (await download).createReadStream();
   const chunks = [];
   for await (const chunk of zip) chunks.push(chunk);
@@ -270,7 +274,7 @@ test('finishing a duplicate write after unmount cannot open it', async ({ page }
   await expect(recompile(page)).toBeEnabled();
   const original = dbActiveId(await readDb(page));
   const write = await holdWrite(page, 'projects');
-  await page.locator('#duplicate-project-btn').click();
+  await menuClick(page, 'project', 'duplicate-project-btn');
   await write.started();
   await page.evaluate(() => {
     window.__e2e.unmount();
@@ -314,11 +318,9 @@ test('deleting the last .tex leaves the entry point intact', async ({ page }) =>
   await upload(page, 'image.png');
   await expect(fileItem(page, 'image.png')).toBeVisible();
   await fileItem(page, 'sections/experience.tex').click();
-  acceptPrompt(page);
-  await page.locator('#delete-file-btn').click();
+  await confirmDelete(page, 'file', 'file');
   await expect(fileItem(page, 'sections/experience.tex')).toHaveCount(0);
-  acceptPrompt(page);
-  await page.locator('#delete-file-btn').click();
+  await confirmDelete(page, 'file', 'file');
   await expect(status(page)).toHaveText('Project must keep at least one .tex file.');
   await expect(fileItem(page, 'main.tex')).toBeVisible();
   await expect(editor(page)).toBeVisible();
@@ -337,7 +339,7 @@ test('clean switch, export and compile do not overwrite another tab’s edit', a
   await waitForDb(page, (db) => textIn(db, copy)?.includes('FIRST TAB SAVED THIS'));
   expect(await editorText(second)).not.toContain('FIRST TAB SAVED THIS');
   const download = second.waitForEvent('download');
-  await second.locator('#export-zip-btn').click();
+  await menuClick(second, 'project', 'export-zip-btn');
   await (await download).path();
   await recompile(second).click();
   await expect(recompile(second)).toBeEnabled();

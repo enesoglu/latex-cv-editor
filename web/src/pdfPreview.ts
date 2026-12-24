@@ -17,7 +17,6 @@ export class PdfPreview {
   private messageEl: HTMLElement;
   private zoomLabelEl: HTMLElement;
   private metaEl: HTMLElement;
-  private downloadBtn: HTMLButtonElement;
 
   private zoomMode: ZoomMode = 'fit';
   private lastFitScale = 1.0;
@@ -35,19 +34,24 @@ export class PdfPreview {
 
     this.container.innerHTML = `
       <div class="pane-header pdf-header">
-        <span>PDF Preview</span>
         <div class="pdf-controls">
-          <button class="btn btn-xs" id="pdf-zoom-out" title="Zoom out" type="button">-</button>
-          <span class="pdf-zoom-label" id="pdf-zoom-label">Fit</span>
-          <button class="btn btn-xs" id="pdf-zoom-in" title="Zoom in" type="button">+</button>
-          <button class="btn btn-xs" id="pdf-zoom-fit" title="Fit width" type="button">Fit</button>
-          <button class="btn btn-xs btn-primary" id="pdf-download-btn" title="Download compiled PDF" type="button" disabled>Download PDF</button>
-          <span class="pdf-meta" id="preview-meta">Ready</span>
+          <button class="plain" id="pdf-zoom-out" aria-label="Zoom out" type="button">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M1 8h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <button class="plain pdf-zoom-label" id="pdf-zoom-fit" aria-label="Fit width" type="button"><span id="pdf-zoom-label">Fit</span></button>
+          <button class="plain" id="pdf-zoom-in" aria-label="Zoom in" type="button">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M1 8h14M8 1v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
         </div>
       </div>
       <div class="pdf-scroll" id="pdf-scroll">
         <div class="preview-placeholder" id="pdf-message">Press Ctrl+S or click Recompile to generate a PDF.</div>
         <div class="pdf-pages" id="pdf-pages"></div>
+        <div class="pdf-meta" id="preview-meta">Ready</div>
       </div>
     `;
 
@@ -56,25 +60,22 @@ export class PdfPreview {
     this.messageEl = this.container.querySelector('#pdf-message')!;
     this.zoomLabelEl = this.container.querySelector('#pdf-zoom-label')!;
     this.metaEl = this.container.querySelector('#preview-meta')!;
-    this.downloadBtn = this.container.querySelector('#pdf-download-btn') as HTMLButtonElement;
 
     this.container.querySelector('#pdf-zoom-out')!.addEventListener('click', () => {
-      this.stepZoom(-ZOOM_STEP);
+      this.zoomOut();
     });
     this.container.querySelector('#pdf-zoom-in')!.addEventListener('click', () => {
-      this.stepZoom(ZOOM_STEP);
+      this.zoomIn();
     });
     this.container.querySelector('#pdf-zoom-fit')!.addEventListener('click', () => {
-      this.setZoom('fit');
+      this.fit();
     });
-    this.downloadBtn.addEventListener('click', () => {
-      this.downloadCurrentPdf();
-    });
+    this.scrollEl.addEventListener('scroll', () => this.updatePageLabel());
 
     this.updateZoomLabel();
 
     this.resizeObserver = new ResizeObserver(() => {
-      if (this.zoomMode !== 'fit' || !this.currentDoc) return;
+      if (this.zoomMode !== 'fit' || !this.currentDoc || !this.scrollEl.clientWidth) return;
       if (this.resizeTimer !== null) {
         window.clearTimeout(this.resizeTimer);
       }
@@ -96,7 +97,6 @@ export class PdfPreview {
 
     this.currentPdfBytes = new Uint8Array(bytes);
     this.currentFilename = filename.replace(/\.tex$/i, '') + '.pdf';
-    this.downloadBtn.disabled = false;
 
     if (!preserveScroll) {
       this.pagesEl.replaceChildren();
@@ -126,6 +126,10 @@ export class PdfPreview {
     return this.currentPdfBytes !== null && this.currentPdfBytes.byteLength > 0;
   }
 
+  zoomOut(): void { this.stepZoom(-ZOOM_STEP); }
+  zoomIn(): void { this.stepZoom(ZOOM_STEP); }
+  fit(): void { this.setZoom('fit'); }
+
   downloadCurrentPdf(): void {
     if (!this.currentPdfBytes) return;
     const copy = new Uint8Array(this.currentPdfBytes);
@@ -143,7 +147,6 @@ export class PdfPreview {
   clear(message = 'Press Ctrl+S or click Recompile to generate a PDF.'): void {
     this.renderSeq++;
     this.currentPdfBytes = null;
-    this.downloadBtn.disabled = true;
     this.disposeCurrentDoc();
     this.pagesEl.replaceChildren();
     this.showMessage(message);
@@ -196,6 +199,16 @@ export class PdfPreview {
     this.messageEl.classList.add('hidden');
   }
 
+  private updatePageLabel(): void {
+    const pages = this.pagesEl.children;
+    if (pages.length === 0) return;
+    const edge = this.scrollEl.getBoundingClientRect().top;
+    let current = 1;
+    while (current < pages.length && pages[current - 1].getBoundingClientRect().bottom <= edge) current++;
+    const label = `Page ${current} of ${pages.length}`;
+    if (this.metaEl.textContent !== label) this.metaEl.textContent = label;
+  }
+
   private async renderDocument(doc: pdfjsLib.PDFDocumentProxy, preserveScroll: boolean): Promise<void> {
     const seq = ++this.renderSeq;
     const prevTop = preserveScroll ? this.scrollEl.scrollTop : 0;
@@ -217,7 +230,8 @@ export class PdfPreview {
   ): Promise<void> {
     const numPages = doc.numPages;
     const dpr = Math.max(window.devicePixelRatio || 1, 1);
-    const availableWidth = Math.max(this.scrollEl.clientWidth - 32, 200);
+    const padding = parseFloat(getComputedStyle(this.scrollEl).paddingInlineStart);
+    const availableWidth = Math.max(this.scrollEl.clientWidth - 2 * padding, 1);
 
     const fragment = document.createDocumentFragment();
     for (let pageNum = 1; pageNum <= numPages; pageNum++) {
@@ -225,7 +239,7 @@ export class PdfPreview {
       if (seq !== this.renderSeq) return;
 
       const baseViewport = page.getViewport({ scale: 1 });
-      const fitScale = clamp(availableWidth / baseViewport.width, MIN_ZOOM, MAX_ZOOM);
+      const fitScale = Math.min(availableWidth / baseViewport.width, MAX_ZOOM);
       this.lastFitScale = fitScale;
       const scale = this.zoomMode === 'fit' ? fitScale : this.zoomMode;
 
@@ -258,10 +272,9 @@ export class PdfPreview {
     if (seq !== this.renderSeq) return;
     this.hideMessage();
     this.pagesEl.replaceChildren(fragment);
-    this.metaEl.textContent = numPages === 1 ? '1 page' : `${numPages} pages`;
-
     this.scrollEl.scrollTop = prevTop;
     this.scrollEl.scrollLeft = prevLeft;
+    this.updatePageLabel();
     window.requestAnimationFrame(() => {
       if (seq === this.renderSeq) {
         this.scrollEl.scrollTop = prevTop;

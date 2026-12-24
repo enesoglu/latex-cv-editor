@@ -188,9 +188,8 @@ export async function fileList(page) {
   return page.evaluate(() =>
     Array.from(document.querySelectorAll('#file-list .file-item')).map((el) => ({
       name: el.querySelector('.file-name').textContent,
-      main: Boolean(el.querySelector('.main-badge')),
+      main: el.dataset.main === 'true',
       active: el.classList.contains('active'),
-      meta: el.querySelector('.file-meta').textContent,
     })),
   );
 }
@@ -207,7 +206,19 @@ export async function paneWidth(page, id) {
   return page.evaluate((sel) => Math.round(document.querySelector(sel).getBoundingClientRect().width), id);
 }
 
-// --- browser dialogs (the current app uses window.prompt/confirm) ------------------
+// --- editor menus and dialogs ----------------------------------------------------
+
+export async function menuClick(page, menu, action) {
+  await page.locator(`#${menu}-menu-trigger`).click();
+  await page.locator(`#${action}`).click();
+}
+
+export async function editName(page, menu, action, value) {
+  await menuClick(page, menu, action);
+  const dialog = page.locator('.action-dialog');
+  await dialog.locator('input').fill(value);
+  await dialog.locator('button[type="submit"]').click();
+}
 
 export function acceptPrompt(page, value) {
   page.once('dialog', (dialog) => dialog.accept(value));

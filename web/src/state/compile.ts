@@ -92,7 +92,9 @@ export class CompileController {
 
       const total = project.files.reduce((sum, f) => sum + f.size, 0);
       if (total > MAX_REQUEST_BYTES) {
-        store.status(`Project size (${formatBytes(total)}) exceeds 10 MB limit`, 'error');
+        const message = `Project size (${formatBytes(total)}) exceeds 10 MB limit`;
+        store.set({ compileProblem: message });
+        store.status(message, 'error');
         break;
       }
 
@@ -140,12 +142,12 @@ export class CompileController {
           const msg = `${err.message}${retryHint}`;
           store.status(msg, 'error');
           store.views.errors?.showServerError(msg);
-          store.set({ hasLog: true });
+          store.set({ hasLog: true, compileProblem: err.message });
         } else if (isCurrent()) {
           const msg = err instanceof Error ? err.message : String(err);
           store.status(`Compile request failed: ${msg}`, 'error');
           store.views.errors?.showServerError(msg);
-          store.set({ hasLog: true });
+          store.set({ hasLog: true, compileProblem: msg });
         }
       } finally {
         if (generation === store.generation) {
@@ -166,6 +168,7 @@ export class CompileController {
     store.set({
       compileMetaText: `${res.engine} · ${now} (${dur}) · ${pagesText}${rssText}`,
       pageWarning: res.pages > 1,
+      compileProblem: res.ok ? '' : res.errors.length === 1 ? '1 error' : res.errors.length ? `${res.errors.length} errors` : 'Compile failed',
     });
 
     if (res.ok) {
@@ -178,7 +181,7 @@ export class CompileController {
       );
     }
 
-    store.views.errors?.updateFromCompile(res);
+    store.views.errors?.updateFromCompile(res, store.state.hasCompiledOnce);
     store.set({ hasLog: store.views.errors?.hasLog() ?? false });
   }
 }

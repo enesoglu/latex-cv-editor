@@ -1,77 +1,81 @@
 import { useEffect, useRef, useState } from 'react';
-import type { TemplateInfo } from '../api';
 import { FALLBACK_TEMPLATE } from '../state/updates';
 import { useEditorState, useStore } from './useStore';
 
-/** New-project dialog with the template cards. */
+const descriptions: Record<string, string> = {
+  'minimal-ats': 'One column, easy to scan',
+  'moderncv-classic': 'Dates in a side column',
+  'academic-cv': 'Publications and teaching',
+  'unicode-xelatex': 'Any alphabet, uses XeLaTeX',
+};
+
 export function TemplateModal() {
+  return useEditorState().templateModalOpen ? <TemplatePicker /> : null;
+}
+
+function TemplatePicker() {
   const store = useStore();
   const state = useEditorState();
-  const [name, setName] = useState('');
-  const nameInputRef = useRef<HTMLInputElement>(null);
-
-  const open = state.templateModalOpen;
-  const templates = state.templates.length > 0 ? state.templates : [FALLBACK_TEMPLATE];
+  const templates = state.templates.length ? state.templates : [FALLBACK_TEMPLATE];
+  const [selected, select] = useState(templates[0].id);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (open) {
-      setName('');
-      nameInputRef.current?.focus();
-    }
-  }, [open]);
+    const node = dialog.current!;
+    node.showModal();
+    node.querySelector<HTMLInputElement>('#new-project-name')?.focus();
+    return () => node.close();
+  }, []);
 
   return (
-    <div
-      className={open ? 'modal-backdrop' : 'modal-backdrop hidden'}
-      id="template-modal"
-      role="dialog"
-      aria-modal="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) store.closeTemplateModal();
-      }}
-    >
-      <div className="modal-card modal-wide">
-        <div className="modal-header-row">
-          <h3 className="modal-title">New CV Project</h3>
-          <button
-            className="btn btn-xs"
-            id="template-modal-close"
-            type="button"
-            onClick={() => store.closeTemplateModal()}
-          >
-            Close
+    <dialog ref={dialog} className="template-page" id="template-modal" aria-labelledby="template-title"
+      onCancel={(event) => { event.preventDefault(); if (!busy) store.closeTemplateModal(); }}>
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        const template = templates.find((item) => item.id === selected);
+        if (!template) return;
+        const name = String(new FormData(event.currentTarget).get('name') ?? '');
+        setBusy(true);
+        try {
+          await store.createProjectFromTemplate(template, name);
+        } catch (reason) {
+          setError(String(reason));
+          setBusy(false);
+        }
+      }}>
+        <div className="template-heading">
+          <span className="cv-mark" role="img" aria-label="cv" />
+          <button className="plain" id="template-modal-close" type="button" aria-label="Close"
+            disabled={busy} onClick={() => store.closeTemplateModal()}>
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M1 1l16 16M17 1L1 17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
           </button>
         </div>
-        <label className="modal-field">
-          <span>Project name</span>
-          <input
-            className="modal-input"
-            id="new-project-name"
-            type="text"
-            placeholder="Software Engineer CV"
-            autoComplete="off"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            ref={nameInputRef}
-          />
+        <h1 id="template-title">New CV</h1>
+        <label className="modal-field">Name
+          <input className="modal-input" id="new-project-name" name="name" type="text"
+            placeholder="Software Engineer CV" autoComplete="off" autoFocus />
         </label>
-        <div className="template-grid" id="template-grid">
-          {templates.map((tpl: TemplateInfo) => (
-            <button
-              key={tpl.id}
-              type="button"
-              className="template-card"
-              onClick={() => void store.createProjectFromTemplate(tpl, name || tpl.name)}
-            >
-              <div className="template-card-header">
-                <strong>{tpl.name}</strong>
-                <span className="template-engine-badge">{tpl.defaultEngine}</span>
-              </div>
-              <p className="template-desc">{tpl.description}</p>
-            </button>
+        <fieldset className="template-grid" id="template-grid">
+          <legend className="sr-only">Template</legend>
+          {templates.map((template) => (
+            <label className="template-card" key={template.id}>
+              <input type="radio" name="template" checked={selected === template.id} onChange={() => select(template.id)} />
+              <span className="template-sketch" aria-hidden="true">
+                <i /><i /><i /><i /><i /><i /><i /><i />
+              </span>
+              <strong>{template.name}</strong>
+              <span className="template-desc">{descriptions[template.id] ?? template.description}</span>
+            </label>
           ))}
-        </div>
-      </div>
-    </div>
+        </fieldset>
+        {error && <p role="alert" className="failure">{error}</p>}
+        <button className="btn btn-primary" type="submit" disabled={busy}>Create CV</button>
+      </form>
+    </dialog>
   );
 }

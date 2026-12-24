@@ -5,6 +5,7 @@ import {
   editorText,
   failedCompileResult,
   fileList,
+  menuClick,
   openApp,
   readDb,
   status,
@@ -20,22 +21,21 @@ test.describe('open', () => {
   test('opens the seeded project, lists its files and auto-compiles', async ({ page }) => {
     const api = await openApp(page);
 
-    await expect(page.locator('.brand')).toHaveText('LaTeX CV Editor');
+    await expect(page.locator('.home-link')).toHaveText('enesoglu');
     await expect(page.locator('#project-select option')).toHaveCount(1);
     await expect(page.locator('#project-select option')).toHaveText('Modern CV');
 
     expect(await fileList(page)).toEqual([
-      { name: 'main.tex', main: true, active: true, meta: `${fmtBytes(MAIN_SIZE)} · source` },
+      { name: 'main.tex', main: true, active: true },
       {
         name: 'sections/experience.tex',
         main: false,
         active: false,
-        meta: `${fmtBytes(EXPERIENCE_SIZE)} · source`,
       },
     ]);
     await expect(page.locator('#file-count')).toHaveText('2 / 50');
     await expect(page.locator('#active-file-label')).toHaveText('main.tex');
-    await expect(page.locator('#editor-hint')).toHaveText('Saved locally in browser · Ctrl+S to compile');
+    await expect(page.locator('.bar-status')).toContainText('Saved');
     await expect(page.locator('#engine-select')).toHaveValue('pdflatex');
     await expect(page.locator('#project-size-label')).toHaveText(
       `${fmtBytes(MAIN_SIZE + EXPERIENCE_SIZE)} / 10 MB`,
@@ -49,7 +49,7 @@ test.describe('open', () => {
       /pdflatex · .+ \(1\.2s\) · 1 page · 60 MB RSS/,
     );
     await expect(page.locator('#pdf-pages canvas')).toHaveCount(1);
-    await expect(page.locator('#preview-meta')).toHaveText('1 page');
+    await expect(page.locator('#preview-meta')).toHaveText('Page 1 of 1');
     await expect(page.locator('#pdf-download-btn')).toBeEnabled();
     await expect(page.locator('#page-warning')).toBeHidden();
     await expect(page.locator('#pdf-message')).toBeHidden();
@@ -152,7 +152,7 @@ test.describe('compile', () => {
     await expect(page.locator('#error-panel-body')).toBeHidden();
     await expect(page.locator('#toggle-error-panel-btn')).toHaveText('Expand');
 
-    await page.locator('#open-log-btn').click();
+    await menuClick(page, 'project', 'open-log-btn');
     await expect(page.locator('#error-panel-body')).toBeVisible();
     await expect(page.locator('#full-log-view')).toBeVisible();
   });
@@ -188,10 +188,11 @@ test.describe('retry countdown', () => {
     expect(api.requests).toHaveLength(1);
 
     // Creating a project during the cooldown defers its auto-compile.
-    await page.locator('#new-project-btn').click();
+    await menuClick(page, 'project', 'new-project-btn');
     await expect(page.locator('#template-modal')).toBeVisible();
     await page.locator('#new-project-name').fill('Cooldown CV');
     await page.locator('.template-card', { hasText: 'Classic CV' }).click();
+    await page.getByRole('button', { name: 'Create CV' }).click();
     await expect(status(page)).toContainText('Loaded project "Cooldown CV"');
     expect(api.requests).toHaveLength(1); // deferred, not sent
 

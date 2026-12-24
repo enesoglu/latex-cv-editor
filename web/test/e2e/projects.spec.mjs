@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, test } from '@playwright/test';
 import {
-  acceptPrompt,
-  dismissDialog,
+  editName,
+  menuClick,
   editorText,
   fileItem,
   fileList,
@@ -38,41 +38,39 @@ test.describe('templates', () => {
     await expect(page.locator('#project-select option')).toHaveText('Minimal ATS Resume');
     expect(await editorText(page)).toContain('\\documentclass[11pt,a4paper]{article}');
 
-    await page.locator('#new-project-btn').click();
+    await menuClick(page, 'project', 'new-project-btn');
     const cards = page.locator('.template-card');
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText('Minimal ATS Resume');
-    await expect(cards.first()).toContainText('pdflatex');
-    await expect(cards.first()).toContainText('Clean single-page engineering resume (offline fallback).');
+    await expect(cards.first()).toContainText('One column, easy to scan');
   });
 
-  test('modal opens focused and closes via button and backdrop', async ({ page }) => {
+  test('New CV opens focused and closes via button and Escape', async ({ page }) => {
     await openApp(page);
 
-    await page.locator('#new-project-btn').click();
+    await menuClick(page, 'project', 'new-project-btn');
     await expect(page.locator('#template-modal')).toBeVisible();
     await expect(page.locator('#new-project-name')).toBeFocused();
     const cards = page.locator('.template-card');
     await expect(cards).toHaveCount(2);
     await expect(cards.nth(0)).toContainText('Modern CV');
-    await expect(cards.nth(0)).toContainText('pdflatex');
     await expect(cards.nth(1)).toContainText('Classic CV');
-    await expect(cards.nth(1)).toContainText('xelatex');
 
     await page.locator('#template-modal-close').click();
     await expect(page.locator('#template-modal')).toBeHidden();
 
-    await page.locator('#new-project-btn').click();
-    await page.locator('#template-modal').click({ position: { x: 8, y: 8 } }); // backdrop
+    await menuClick(page, 'project', 'new-project-btn');
+    await page.keyboard.press('Escape');
     await expect(page.locator('#template-modal')).toBeHidden();
   });
 
   test('creates a project from a template with a custom name and compiles it', async ({ page }) => {
     const api = await openApp(page);
 
-    await page.locator('#new-project-btn').click();
+    await menuClick(page, 'project', 'new-project-btn');
     await page.locator('#new-project-name').fill('Test CV');
     await page.locator('.template-card', { hasText: 'Classic CV' }).click();
+    await page.getByRole('button', { name: 'Create CV' }).click();
 
     await expect(page.locator('#template-modal')).toBeHidden();
     await expect(status(page)).toHaveText('Compiled cv.tex successfully');
@@ -89,8 +87,7 @@ test.describe('project actions', () => {
   test('renames the active project and persists it', async ({ page }) => {
     await openApp(page);
 
-    acceptPrompt(page, 'Renamed CV');
-    await page.locator('#rename-project-btn').click();
+    await editName(page, 'project', 'rename-project-btn', 'Renamed CV');
     await expect(status(page)).toHaveText('Renamed project to "Renamed CV"');
     await expect(status(page)).toHaveClass('status-msg ok');
     await expect(page.locator('#project-select option')).toHaveText('Renamed CV');
@@ -100,18 +97,18 @@ test.describe('project actions', () => {
     await expect(status(page)).toHaveText('Compiled main.tex successfully');
   });
 
-  test('keeps the name when the rename prompt is dismissed', async ({ page }) => {
+  test('keeps the name when the rename dialog is dismissed', async ({ page }) => {
     await openApp(page);
 
-    dismissDialog(page);
-    await page.locator('#rename-project-btn').click();
+    await menuClick(page, 'project', 'rename-project-btn');
+    await page.keyboard.press('Escape');
     await expect(page.locator('#project-select option')).toHaveText('Modern CV');
   });
 
   test('duplicates the active project as an independent copy', async ({ page }) => {
     await openApp(page);
 
-    await page.locator('#duplicate-project-btn').click();
+    await menuClick(page, 'project', 'duplicate-project-btn');
     // The duplicate's open sequence is the sync point: after it, the file
     // list, selection and editor content belong to the copy.
     await statusSeen(page, 'Loaded project "Modern CV (Copy)"');
@@ -122,6 +119,7 @@ test.describe('project actions', () => {
 
     // Edits in the copy must not leak into the original.
     await page.keyboard.insertText('%% COPY ONLY\n');
+    await page.locator('#project-menu-trigger').click();
     await page.selectOption('#project-select', { label: 'Modern CV' });
     await statusSeen(page, 'Loaded project "Modern CV"');
     await expect(status(page)).toHaveText('Compiled main.tex successfully');
@@ -130,16 +128,17 @@ test.describe('project actions', () => {
 
   test('deletes the active project after confirmation and opens the next one', async ({ page }) => {
     await openApp(page);
-    await page.locator('#duplicate-project-btn').click();
+    await menuClick(page, 'project', 'duplicate-project-btn');
+    await expect(page.locator('#project-select option')).toHaveCount(2);
     await expect(status(page)).toHaveText('Compiled main.tex successfully');
 
     // Dismissing the confirm keeps the project.
-    dismissDialog(page);
-    await page.locator('#delete-project-btn').click();
+    await menuClick(page, 'project', 'delete-project-btn');
+    await page.keyboard.press('Escape');
     await expect(page.locator('#project-select option')).toHaveCount(2);
 
-    page.once('dialog', (dialog) => dialog.accept());
-    await page.locator('#delete-project-btn').click();
+    await menuClick(page, 'project', 'delete-project-btn');
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     // The option count can only drop to 1 after the deletion finished.
     await expect(page.locator('#project-select option')).toHaveCount(1);
     await expect(page.locator('#project-select option')).toHaveText('Modern CV');
@@ -153,6 +152,7 @@ test.describe('project actions', () => {
   test('switches the engine, sends it to the API and persists it', async ({ page }) => {
     const api = await openApp(page);
 
+    await page.locator('#project-menu-trigger').click();
     await page.selectOption('#engine-select', 'xelatex');
     await expect(status(page)).toHaveText('Switched engine to xelatex');
 
@@ -245,7 +245,7 @@ test.describe('project actions', () => {
     await page.keyboard.insertText('%% EXPORT MARKER\n');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.locator('#export-zip-btn').click(),
+      menuClick(page, 'project', 'export-zip-btn'),
     ]);
 
     expect(download.suggestedFilename()).toBe('modern-cv.zip');
@@ -258,11 +258,10 @@ test.describe('project actions', () => {
 });
 
 test.describe('file actions', () => {
-  test('creates a new file from a prompt, selects and seeds it', async ({ page }) => {
+  test('creates a new file from a dialog, selects and seeds it', async ({ page }) => {
     await openApp(page);
 
-    acceptPrompt(page, 'sections/hobbies.tex');
-    await page.locator('#new-file-btn').click();
+    await editName(page, 'file', 'new-file-btn', 'sections/hobbies.tex');
     await expect(status(page)).toHaveText('Created sections/hobbies.tex');
     await expect(status(page)).toHaveClass('status-msg ok');
     await expect(page.locator('#file-count')).toHaveText('3 / 50');
@@ -281,35 +280,31 @@ test.describe('file actions', () => {
   test('rejects invalid new-file paths and duplicate names', async ({ page }) => {
     await openApp(page);
 
-    acceptPrompt(page, 'sections/x');
-    await page.locator('#new-file-btn').click();
+    await editName(page, 'file', 'new-file-btn', 'sections/x');
     await expect(status(page)).toHaveText(
       'Unsupported extension "(none)". Allowed: .tex, .cls, .sty, .bib, .png, .jpg, .jpeg, .pdf.',
     );
 
-    acceptPrompt(page, 'main.tex');
-    await page.locator('#new-file-btn').click();
+    await editName(page, 'file', 'new-file-btn', 'main.tex');
     await expect(status(page)).toHaveText('File "main.tex" already exists.');
 
-    dismissDialog(page);
-    await page.locator('#new-file-btn').click();
+    await menuClick(page, 'file', 'new-file-btn');
+    await page.keyboard.press('Escape');
     await expect(page.locator('#file-count')).toHaveText('2 / 50');
   });
 
-  test('renames a file, keeps the selection, and moves the MAIN badge with the main file', async ({ page }) => {
+  test('renames a file, keeps the selection, and retains the main entry point', async ({ page }) => {
     const api = await openApp(page);
 
     await fileItem(page, 'sections/experience.tex').click();
     await expect(page.locator('#active-file-label')).toHaveText('sections/experience.tex');
-    acceptPrompt(page, 'sections/work.tex');
-    await page.locator('#rename-file-btn').click();
+    await editName(page, 'file', 'rename-file-btn', 'sections/work.tex');
     await expect(status(page)).toHaveText('Renamed sections/experience.tex to sections/work.tex');
     await expect(page.locator('#active-file-label')).toHaveText('sections/work.tex');
 
     // Renaming the main file updates the project's main entry point.
     await fileItem(page, 'main.tex').click();
-    acceptPrompt(page, 'cv-main.tex');
-    await page.locator('#rename-file-btn').click();
+    await editName(page, 'file', 'rename-file-btn', 'cv-main.tex');
     await expect(status(page)).toHaveText('Renamed main.tex to cv-main.tex');
     const files = await fileList(page);
     expect(files.map((f) => [f.name, f.main])).toEqual([
@@ -331,8 +326,7 @@ test.describe('file actions', () => {
     await openApp(page);
 
     await fileItem(page, 'sections/experience.tex').click();
-    acceptPrompt(page, 'main.tex');
-    await page.locator('#rename-file-btn').click();
+    await editName(page, 'file', 'rename-file-btn', 'main.tex');
     await expect(status(page)).toHaveText('File "main.tex" already exists.');
     expect((await fileList(page)).map((f) => f.name)).toHaveLength(2);
   });
@@ -342,7 +336,7 @@ test.describe('file actions', () => {
 
     await fileItem(page, 'sections/experience.tex').click();
     await expect(page.locator('#set-main-btn')).toBeEnabled();
-    await page.locator('#set-main-btn').click();
+    await menuClick(page, 'file', 'set-main-btn');
     await expect(status(page)).toHaveText('Set sections/experience.tex as main entry file');
     const files = await fileList(page);
     expect(files.map((f) => [f.name, f.main])).toEqual([
@@ -360,8 +354,8 @@ test.describe('file actions', () => {
     await openApp(page);
 
     await fileItem(page, 'sections/experience.tex').click();
-    page.once('dialog', (dialog) => dialog.accept());
-    await page.locator('#delete-file-btn').click();
+    await menuClick(page, 'file', 'delete-file-btn');
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(status(page)).toHaveText('Deleted sections/experience.tex');
     await expect(page.locator('#file-count')).toHaveText('1 / 50');
     await expect(page.locator('#active-file-label')).toHaveText('main.tex');
@@ -375,8 +369,8 @@ test.describe('file actions', () => {
     const api = await openApp(page);
 
     await fileItem(page, 'main.tex').click();
-    page.once('dialog', (dialog) => dialog.accept());
-    await page.locator('#delete-file-btn').click();
+    await menuClick(page, 'file', 'delete-file-btn');
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(status(page)).toHaveText('Deleted main.tex');
     await expect(page.locator('#active-file-label')).toHaveText('sections/experience.tex');
     const files = await fileList(page);
@@ -403,7 +397,6 @@ test.describe('file actions', () => {
       name: 'photo.png',
       main: false,
       active: true, // the last uploaded file gets selected
-      meta: `${fmtBytes(photo.length)} · asset`,
     });
     await expect(page.locator('#asset-viewer h4')).toHaveText('photo.png');
     await expect(page.locator('.asset-meta')).toHaveText(`Binary asset · ${fmtBytes(photo.length)}`);

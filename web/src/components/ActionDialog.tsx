@@ -1,0 +1,54 @@
+import { useEffect, useRef, useState } from 'react';
+
+export type EditAction = {
+  title: string;
+  name: string;
+  destructive?: boolean;
+  run: (value: string) => void | Promise<unknown>;
+};
+
+export function ActionDialog({ action, close }: { action: EditAction; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  return (
+    <dialog ref={dialog} className="action-dialog" aria-labelledby="action-title"
+      onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        const value = String(new FormData(event.currentTarget).get('name') ?? '');
+        setBusy(true);
+        try {
+          await action.run(value);
+          close();
+        } catch (reason) {
+          setError(reason instanceof Error ? reason.message : String(reason));
+          setBusy(false);
+        }
+      }}>
+        <h2 id="action-title">{action.title}</h2>
+        {action.destructive
+          ? <p>Delete “{action.name}”? This cannot be undone.</p>
+          : <label className="modal-field">
+              {action.title === 'Rename project' ? 'Name' : 'Relative path'}
+              <input className="modal-input" name="name" defaultValue={action.name} required autoFocus />
+            </label>}
+        {error && <p className="failure" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="btn" autoFocus={action.destructive} disabled={busy} onClick={close}>Cancel</button>
+          <button type="submit" className={`btn ${action.destructive ? 'btn-danger' : 'btn-primary'}`} disabled={busy}>
+            {action.destructive ? 'Delete' : action.title === 'New file' ? 'Create file' : 'Rename'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

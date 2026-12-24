@@ -73,7 +73,16 @@ function attachDrag(handle: HTMLElement, onMove: (clientX: number) => void): () 
   };
 
   handle.addEventListener('pointerdown', onPointerDown);
-  return () => handle.removeEventListener('pointerdown', onPointerDown);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    onMove(handle.getBoundingClientRect().x + (event.key === 'ArrowLeft' ? -16 : 16));
+  };
+  handle.addEventListener('keydown', onKeyDown);
+  return () => {
+    handle.removeEventListener('pointerdown', onPointerDown);
+    handle.removeEventListener('keydown', onKeyDown);
+  };
 }
 
 function clamp(val: number, min: number, max: number): number {

@@ -1,6 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
+import { totalProjectBytes } from '../storage';
+import { formatBytes } from '../validation';
 import { AssetViewer } from './AssetViewer';
 import { useEditorState, useStore } from './useStore';
 
@@ -15,9 +18,10 @@ export function EditorPane() {
   const state = useEditorState();
   const editorHostRef = useRef<HTMLDivElement>(null);
   const errorPanelRef = useRef<HTMLDivElement>(null);
+  const [logDetails, setLogDetails] = useState<HTMLElement | null>(null);
 
-  const activeFile =
-    state.activeProject?.files.find((f) => f.path === state.activeFilePath) ?? null;
+  const project = state.activeProject;
+  const activeFile = project?.files.find((f) => f.path === state.activeFilePath);
   const isBinary = activeFile?.kind === 'binary';
 
   useEffect(() => {
@@ -39,6 +43,7 @@ export function EditorPane() {
       onJumpToLine: (line) => store.jumpToLine(line),
     });
     store.views.errors = panel;
+    setLogDetails(panel.logDetails);
     return () => {
       store.views.errors = null;
     };
@@ -46,9 +51,9 @@ export function EditorPane() {
 
   return (
     <section className="pane pane-editor" id="pane-editor">
-      <div className="pane-header">
+      <div className="editor-header">
         <span id="active-file-label">{state.activeFilePath ?? 'Editor'}</span>
-        <span id="editor-hint">
+        <span className="sr-only" id="editor-hint">
           {state.saveError ? 'Unsaved changes · Ctrl+S to retry' : 'Saved locally in browser · Ctrl+S to compile'}
         </span>
       </div>
@@ -61,6 +66,14 @@ export function EditorPane() {
         {isBinary && activeFile ? <AssetViewer file={activeFile} /> : null}
       </div>
       <div id="error-panel" ref={errorPanelRef}></div>
+      {logDetails && createPortal(
+        <>
+          <span id="compile-meta">{state.compileMetaText}</span>
+          <span id="page-warning" hidden={!state.pageWarning}>CV is more than one page</span>
+          <span id="project-size-label">{project && `${formatBytes(totalProjectBytes(project))} / 10 MB`}</span>
+        </>,
+        logDetails,
+      )}
     </section>
   );
 }

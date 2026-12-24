@@ -4,14 +4,14 @@ import { openApp, paneWidth, status } from './helpers.mjs';
 test.describe('pane widths', () => {
   test('dragging the left splitter resizes the file pane and persists the width', async ({ page }) => {
     await openApp(page);
-    expect(await paneWidth(page, '#pane-files')).toBe(240);
+    expect(await paneWidth(page, '#pane-files')).toBe(220);
 
     const handle = page.locator('#splitter-left');
     const box = await handle.boundingBox();
     const y = box.y + box.height / 2;
     await page.mouse.move(box.x + box.width / 2, y);
     await page.mouse.down();
-    await page.mouse.move(box.x + 60, y, { steps: 6 });
+    await page.mouse.move(box.x + 80, y, { steps: 6 });
     await page.mouse.up();
 
     expect(await paneWidth(page, '#pane-files')).toBe(300);

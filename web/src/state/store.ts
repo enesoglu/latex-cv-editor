@@ -38,6 +38,8 @@ export interface EditorState {
   statusText: string;
   statusKind: StatusKind;
   saveError: string;
+  saving: boolean;
+  compileProblem: string;
   compileMetaText: string;
   pageWarning: boolean;
   hasLog: boolean;
@@ -65,6 +67,8 @@ const initialState: EditorState = {
   statusText: 'Initializing...',
   statusKind: 'neutral',
   saveError: '',
+  saving: false,
+  compileProblem: '',
   compileMetaText: '',
   pageWarning: false,
   hasLog: false,
@@ -214,6 +218,7 @@ export class EditorStore {
     this.set({
       projects: this.includeProject(this.state.projects, project),
       activeProject: this.state.activeProject?.id === project.id ? project : this.state.activeProject,
+      saving: true,
       ...patch,
       ...(select && { activeFilePath: select.path }),
     });
@@ -278,7 +283,10 @@ export class EditorStore {
 
   private publishSaveError(): void {
     const saveError = this.saveErrors.values().next().value ?? '';
-    if (this.mounted && saveError !== this.state.saveError) this.set({ saveError });
+    const saving = this.hasUnsavedChanges();
+    if (this.mounted && (saveError !== this.state.saveError || saving !== this.state.saving)) {
+      this.set({ saveError, saving });
+    }
   }
 
   pageHidden = (): void => {
@@ -330,6 +338,7 @@ export class EditorStore {
       activeProject: active,
       activeFilePath: initial?.path ?? null,
       hasCompiledOnce: false,
+      compileProblem: '',
       compileMetaText: '',
       pageWarning: false,
       hasLog: false,
