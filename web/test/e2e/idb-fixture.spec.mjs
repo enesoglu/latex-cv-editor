@@ -128,7 +128,7 @@ test('opens an IndexedDB written by the previous version unchanged', async ({ pa
   await expect(page.locator('#engine-select')).toHaveValue(projectA.engine);
 
   // Files, order, badges and sizes come from the fixture.
-  await expect(page.locator('#file-count')).toHaveText('4 / 50');
+  await expect(page.locator('#file-count')).toHaveText('4 of 50 files');
   expect((await fileList(page)).map((f) => f.name)).toEqual([
     'main.tex',
     'photo.png',
@@ -137,7 +137,7 @@ test('opens an IndexedDB written by the previous version unchanged', async ({ pa
   ]);
   await expect(page.locator('#active-file-label')).toHaveText('main.tex');
   await expect(page.locator('#project-size-label')).toHaveText(
-    `${fmtBytes(projectA.files.reduce((sum, f) => sum + f.size, 0))} / 10 MB`,
+    `${fmtBytes(projectA.files.reduce((sum, f) => sum + f.size, 0))} of 10 MB`,
   );
   expect(await editorText(page)).toBe(projectA.files.find((f) => f.path === 'main.tex').text);
 

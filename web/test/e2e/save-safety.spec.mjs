@@ -318,9 +318,9 @@ test('deleting the last .tex leaves the entry point intact', async ({ page }) =>
   await upload(page, 'image.png');
   await expect(fileItem(page, 'image.png')).toBeVisible();
   await fileItem(page, 'sections/experience.tex').click();
-  await confirmDelete(page, 'file', 'file');
+  await confirmDelete(page, 'file-actions', 'file');
   await expect(fileItem(page, 'sections/experience.tex')).toHaveCount(0);
-  await confirmDelete(page, 'file', 'file');
+  await confirmDelete(page, 'file-actions', 'file');
   await expect(status(page)).toHaveText('Project must keep at least one .tex file.');
   await expect(fileItem(page, 'main.tex')).toBeVisible();
   await expect(editor(page)).toBeVisible();
