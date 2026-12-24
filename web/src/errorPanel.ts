@@ -14,6 +14,7 @@ export class ErrorPanel {
   private bodyEl: HTMLElement;
   private listEl: HTMLElement;
   private logEl: HTMLPreElement;
+  readonly logDetails: HTMLElement;
 
   private collapsed = false;
   private showFullLog = false;
@@ -28,7 +29,6 @@ export class ErrorPanel {
     this.rootEl.innerHTML = `
       <div class="error-panel-header">
         <div class="error-panel-title">
-          <span>Problems</span>
           <span class="error-count-badge" id="error-count-badge">0</span>
         </div>
         <div class="error-panel-actions">
@@ -38,8 +38,10 @@ export class ErrorPanel {
       </div>
       <div class="error-panel-body" id="error-panel-body">
         <div class="error-list" id="error-list"></div>
+        <div class="log-details hidden"></div>
         <pre class="full-log-view hidden" id="full-log-view"></pre>
       </div>
+      <p class="last-preview hidden">The page shows the last version that compiled.</p>
     `;
 
     this.countBadgeEl = this.rootEl.querySelector('#error-count-badge')!;
@@ -48,6 +50,7 @@ export class ErrorPanel {
     this.bodyEl = this.rootEl.querySelector('#error-panel-body')!;
     this.listEl = this.rootEl.querySelector('#error-list')!;
     this.logEl = this.rootEl.querySelector('#full-log-view')!;
+    this.logDetails = this.rootEl.querySelector('.log-details')!;
 
     this.toggleLogBtn.addEventListener('click', () => {
       this.showFullLog = !this.showFullLog;
@@ -63,9 +66,10 @@ export class ErrorPanel {
     });
   }
 
-  updateFromCompile(res: CompileResult): void {
+  updateFromCompile(res: CompileResult, hasPreview: boolean): void {
     this.currentErrors = res.errors ?? [];
     this.lastLog = res.fullLog || res.logTail || '';
+    this.rootEl.querySelector('.last-preview')!.classList.toggle('hidden', res.ok || !hasPreview);
 
     if (!res.ok || this.currentErrors.length > 0) {
       this.collapsed = false;
@@ -81,6 +85,7 @@ export class ErrorPanel {
   }
 
   showServerError(message: string): void {
+    this.rootEl.querySelector('.last-preview')!.classList.add('hidden');
     this.currentErrors = [{ line: 0, message }];
     this.lastLog = message;
     this.collapsed = false;
@@ -122,6 +127,7 @@ export class ErrorPanel {
     this.toggleCollapseBtn.textContent = this.collapsed ? 'Expand' : 'Collapse';
 
     this.bodyEl.classList.toggle('hidden', this.collapsed);
+    this.logDetails.classList.toggle('hidden', !this.showFullLog);
 
     if (this.showFullLog) {
       this.listEl.classList.add('hidden');

@@ -1,7 +1,8 @@
 import { basicSetup } from 'codemirror';
-import { Compartment, EditorState, Prec } from '@codemirror/state';
+import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
-import { StreamLanguage } from '@codemirror/language';
+import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 
 export interface LatexEditorOptions {
@@ -13,39 +14,48 @@ export interface LatexEditorOptions {
 const editorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    fontSize: '13.5px',
-    backgroundColor: '#1e1f22',
-    color: '#dfe1e5',
+    fontSize: 'var(--code-size)',
+    backgroundColor: 'var(--paper)',
+    color: 'var(--ink)',
   },
   '.cm-scroller': {
-    fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, monospace',
-    lineHeight: '1.5',
+    fontFamily: 'var(--font-mono)',
+    lineHeight: 'var(--code-leading)',
     overflow: 'auto',
   },
   '.cm-gutters': {
-    backgroundColor: '#191a1d',
-    color: '#6e7681',
-    borderRight: '1px solid #2b2d30',
+    backgroundColor: 'var(--paper)',
+    color: 'var(--quiet)',
+    borderRight: '0',
   },
-  '.cm-activeLine': {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+  '.cm-content': {
+    paddingBlock: 'var(--code-top) 12px',
   },
-  '.cm-activeLineGutter': {
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    color: '#c9d1d9',
+  '.cm-lineNumbers .cm-gutterElement': {
+    padding: '0 12px 0 0',
+    minWidth: 'var(--gutter-width)',
   },
+  '.cm-foldGutter': { position: 'absolute', right: 0, top: 0 },
+  '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'transparent' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-content:focus-visible': { outline: '3px solid var(--ink)', outlineOffset: '-3px' },
   '&.cm-focused .cm-cursor': {
-    borderLeftColor: '#79c0ff',
+    borderLeftColor: 'var(--accent-text)',
   },
   '&.cm-focused .cm-selectionBackground, ::selection': {
-    backgroundColor: 'rgba(56, 139, 253, 0.3)',
+    backgroundColor: 'var(--line)',
   },
 });
 
+const latexHighlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.tagName, tags.function(tags.variableName)], color: 'var(--accent-text)' },
+  { tag: tags.atom, color: 'var(--ink)' },
+  { tag: tags.comment, color: 'var(--quiet)' },
+]);
+
 export class LatexEditor {
   private view: EditorView;
-  private readOnlyCompartment = new Compartment();
-  private suppressChange = false;
+  private readonly extensions: Extension[];
 
   constructor(opts: LatexEditorOptions) {
     const saveKeymap = Prec.highest(
@@ -60,25 +70,19 @@ export class LatexEditor {
       ]),
     );
 
-    const state = EditorState.create({
-      doc: '',
-      extensions: [
-        basicSetup,
-        StreamLanguage.define(stex),
-        EditorView.lineWrapping,
-        editorTheme,
-        saveKeymap,
-        this.readOnlyCompartment.of(EditorState.readOnly.of(false)),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && !this.suppressChange) {
-            opts.onChange(update.state.doc.toString());
-          }
-        }),
-      ],
-    });
+    this.extensions = [
+      basicSetup,
+      StreamLanguage.define(stex),
+      syntaxHighlighting(latexHighlight),
+      editorTheme,
+      saveKeymap,
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) opts.onChange(update.state.doc.toString());
+      }),
+    ];
 
     this.view = new EditorView({
-      state,
+      state: EditorState.create({ extensions: this.extensions }),
       parent: opts.parent,
     });
   }
@@ -88,24 +92,7 @@ export class LatexEditor {
   }
 
   setContent(text: string): void {
-    this.suppressChange = true;
-    try {
-      this.view.dispatch({
-        changes: {
-          from: 0,
-          to: this.view.state.doc.length,
-          insert: text,
-        },
-      });
-    } finally {
-      this.suppressChange = false;
-    }
-  }
-
-  setReadOnly(readOnly: boolean): void {
-    this.view.dispatch({
-      effects: this.readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)),
-    });
+    this.view.setState(EditorState.create({ doc: text, extensions: this.extensions }));
   }
 
   jumpToLine(line: number): void {
