@@ -14,7 +14,9 @@ export function Topbar({ view, onView, onAction }: {
   const store = useStore();
   const state = useEditorState();
   const failure = Boolean(state.saveError);
-  const problem = state.compileProblem || (state.statusKind === 'error' ? state.statusText : '');
+  // A later failure, such as an import, may not hide behind the errors of the last compile.
+  const laterError = state.statusKind === 'error' && !state.statusFromCompile ? state.statusText : '';
+  const problem = laterError || state.compileProblem || (state.statusKind === 'error' ? state.statusText : '');
   const status = failure ? 'Save failed' : state.cooldownActive ? state.recompileLabel
     : problem || (state.saving ? 'Saving' : state.activeProject ? 'Saved' : state.statusText);
 

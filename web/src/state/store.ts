@@ -43,6 +43,8 @@ export interface EditorState {
   saveError: string;
   saving: boolean;
   compileProblem: string;
+  /** The status line speaks about the last compile, which `compileProblem` already sums up. */
+  statusFromCompile: boolean;
   compileMetaText: string;
   pageWarning: boolean;
   hasLog: boolean;
@@ -72,6 +74,7 @@ const initialState: EditorState = {
   saveError: '',
   saving: false,
   compileProblem: '',
+  statusFromCompile: false,
   compileMetaText: '',
   pageWarning: false,
   hasLog: false,
@@ -143,8 +146,8 @@ export class EditorStore {
     this.set({ cooldownActive: active, recompileLabel });
   }
 
-  status(text: string, kind: StatusKind = 'neutral'): void {
-    this.set({ statusText: text, statusKind: kind });
+  status(text: string, kind: StatusKind = 'neutral', fromCompile = false): void {
+    this.set({ statusText: text, statusKind: kind, statusFromCompile: fromCompile });
   }
 
   // --- lifecycle -------------------------------------------------------------
