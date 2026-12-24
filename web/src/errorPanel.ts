@@ -14,34 +14,36 @@ export class ErrorPanel {
   private bodyEl: HTMLElement;
   private listEl: HTMLElement;
   private logEl: HTMLPreElement;
+  private lastPreviewEl: HTMLElement;
   readonly logDetails: HTMLElement;
 
-  private collapsed = false;
+  private collapsed = true;
   private showFullLog = false;
   private lastLog = '';
   private currentErrors: CompileError[] = [];
+  private showLastPreview = false;
 
   constructor(opts: ErrorPanelOptions) {
     this.rootEl = opts.rootEl;
     this.onJumpToLine = opts.onJumpToLine;
 
-    this.rootEl.className = 'error-panel hidden';
+    this.rootEl.className = 'error-panel collapsed';
     this.rootEl.innerHTML = `
       <div class="error-panel-header">
         <div class="error-panel-title">
-          <span class="error-count-badge" id="error-count-badge">0</span>
+          <span class="error-count-badge ok" id="error-count-badge">No errors</span>
+          <span class="log-details"></span>
         </div>
         <div class="error-panel-actions">
-          <button class="btn btn-xs" id="toggle-full-log-btn" type="button">Show full log</button>
-          <button class="btn btn-xs" id="toggle-error-panel-btn" type="button">Collapse</button>
+          <button class="btn btn-xs" id="toggle-full-log-btn" type="button" disabled>Show full log</button>
+          <button class="btn btn-xs" id="toggle-error-panel-btn" type="button" aria-controls="error-panel-body" aria-expanded="false">Expand</button>
         </div>
       </div>
-      <div class="error-panel-body" id="error-panel-body">
+      <div class="error-panel-body hidden" id="error-panel-body">
         <div class="error-list" id="error-list"></div>
-        <div class="log-details hidden"></div>
         <pre class="full-log-view hidden" id="full-log-view"></pre>
+        <p class="last-preview hidden">The page shows the last version that compiled.</p>
       </div>
-      <p class="last-preview hidden">The page shows the last version that compiled.</p>
     `;
 
     this.countBadgeEl = this.rootEl.querySelector('#error-count-badge')!;
@@ -50,12 +52,15 @@ export class ErrorPanel {
     this.bodyEl = this.rootEl.querySelector('#error-panel-body')!;
     this.listEl = this.rootEl.querySelector('#error-list')!;
     this.logEl = this.rootEl.querySelector('#full-log-view')!;
+    this.lastPreviewEl = this.rootEl.querySelector('.last-preview')!;
     this.logDetails = this.rootEl.querySelector('.log-details')!;
 
     this.toggleLogBtn.addEventListener('click', () => {
-      this.showFullLog = !this.showFullLog;
-      if (this.showFullLog && this.collapsed) {
+      if (this.collapsed) {
         this.collapsed = false;
+        this.showFullLog = true;
+      } else {
+        this.showFullLog = !this.showFullLog;
       }
       this.render();
     });
@@ -64,39 +69,36 @@ export class ErrorPanel {
       this.collapsed = !this.collapsed;
       this.render();
     });
+
+    this.render();
   }
 
   updateFromCompile(res: CompileResult, hasPreview: boolean): void {
     this.currentErrors = res.errors ?? [];
     this.lastLog = res.fullLog || res.logTail || '';
-    this.rootEl.querySelector('.last-preview')!.classList.toggle('hidden', res.ok || !hasPreview);
+    this.showLastPreview = !res.ok && hasPreview;
 
     if (!res.ok || this.currentErrors.length > 0) {
       this.collapsed = false;
       this.showFullLog = false;
-      this.rootEl.classList.remove('hidden');
-      this.render();
     } else {
-      this.showFullLog = false;
-      this.collapsed = false;
-      this.rootEl.classList.add('hidden');
-      this.render();
+      this.collapsed = true;
+      this.showFullLog = this.lastLog.length > 0;
     }
+    this.render();
   }
 
   showServerError(message: string): void {
-    this.rootEl.querySelector('.last-preview')!.classList.add('hidden');
+    this.showLastPreview = false;
     this.currentErrors = [{ line: 0, message }];
     this.lastLog = message;
     this.collapsed = false;
     this.showFullLog = false;
-    this.rootEl.classList.remove('hidden');
     this.render();
   }
 
   openLogManually(): void {
     if (!this.lastLog) return;
-    this.rootEl.classList.remove('hidden');
     this.collapsed = false;
     this.showFullLog = true;
     this.render();
@@ -106,8 +108,8 @@ export class ErrorPanel {
     this.currentErrors = [];
     this.lastLog = '';
     this.showFullLog = false;
-    this.collapsed = false;
-    this.rootEl.classList.add('hidden');
+    this.collapsed = true;
+    this.showLastPreview = false;
     this.render();
   }
 
@@ -122,12 +124,14 @@ export class ErrorPanel {
     this.countBadgeEl.className =
       count === 0 ? 'error-count-badge ok' : 'error-count-badge';
 
-    this.toggleLogBtn.textContent = this.showFullLog ? 'Show errors' : 'Show full log';
+    this.rootEl.classList.toggle('collapsed', this.collapsed);
+    this.toggleLogBtn.textContent = !this.collapsed && this.showFullLog ? 'Show errors' : 'Show full log';
     this.toggleLogBtn.disabled = !this.lastLog;
     this.toggleCollapseBtn.textContent = this.collapsed ? 'Expand' : 'Collapse';
+    this.toggleCollapseBtn.setAttribute('aria-expanded', String(!this.collapsed));
 
     this.bodyEl.classList.toggle('hidden', this.collapsed);
-    this.logDetails.classList.toggle('hidden', !this.showFullLog);
+    this.lastPreviewEl.classList.toggle('hidden', !this.showLastPreview);
 
     if (this.showFullLog) {
       this.listEl.classList.add('hidden');

@@ -71,6 +71,7 @@ function TemplatePicker() {
               </span>
               <strong>{template.name}</strong>
               <span className="template-desc">{descriptions[template.id] ?? template.description}</span>
+              <span className="template-engine">{template.defaultEngine === 'xelatex' ? 'XeLaTeX' : 'pdfLaTeX'}</span>
             </label>
           ))}
         </fieldset>

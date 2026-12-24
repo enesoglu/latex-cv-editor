@@ -30,13 +30,25 @@ export function Topbar({ view, onView, onAction }: {
         ))}
       </nav>
       <ProjectMenu onAction={onAction} onView={onView} />
-      <div className="bar-status" data-retrying={state.cooldownActive}>
-        <span className={failure || problem ? 'failure' : ''} title={state.saveError || status}>
-          {failure || problem ? <span aria-hidden="true">⚠ </span> : status === 'Saved' ? <span aria-hidden="true">✓ </span> : null}
-          {status}
-        </span>
-        {failure && state.cooldownActive && <span>{state.recompileLabel}</span>}
-        {problem && !failure && !state.cooldownActive && state.saving && <span>Saving</span>}
+      <div className="bar-status" data-retrying={state.cooldownActive} data-notice={Boolean(state.notice)}>
+        {failure || problem || state.cooldownActive ? (
+          <>
+            <span className={failure || problem ? 'failure' : ''} title={state.saveError || status}>
+              {failure || problem ? <span aria-hidden="true">⚠ </span> : null}
+              {status}
+            </span>
+            {failure && state.cooldownActive && <span>{state.recompileLabel}</span>}
+            {problem && !failure && !state.cooldownActive && state.saving && <span>Saving</span>}
+            {state.notice && <span className="bar-notice" title={state.notice}>{state.notice}</span>}
+          </>
+        ) : state.notice ? (
+          <span className="bar-notice" title={state.notice}>{state.notice}</span>
+        ) : (
+          <span title={status}>
+            {status === 'Saved' ? <span aria-hidden="true">✓ </span> : null}
+            {status}
+          </span>
+        )}
       </div>
       {!state.ready && state.statusKind === 'error' && (
         <button className="btn retry-storage" type="button" onClick={() => void store.init()}>Retry storage</button>

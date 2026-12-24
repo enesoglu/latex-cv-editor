@@ -51,6 +51,8 @@ export interface EditorState {
   templateModalOpen: boolean;
   cooldownActive: boolean;
   recompileLabel: string;
+  notice: string;
+  zoomLabel: string;
 }
 
 export interface EditorViews {
@@ -60,6 +62,7 @@ export interface EditorViews {
 }
 
 const AUTOSAVE_DELAY_MS = 250;
+const NOTICE_DURATION_MS = 4000;
 
 const initialState: EditorState = {
   ready: false,
@@ -81,6 +84,8 @@ const initialState: EditorState = {
   templateModalOpen: false,
   cooldownActive: false,
   recompileLabel: 'Recompile',
+  notice: '',
+  zoomLabel: 'Fit',
 };
 
 type Listener = () => void;
@@ -112,6 +117,7 @@ export class EditorStore {
   /** Dirty projects another tab has written since they were read here. */
   private stale = new Set<string>();
   private unlisten: (() => void) | null = null;
+  private noticeTimer: number | null = null;
 
   readonly views: EditorViews = { editor: null, preview: null, errors: null };
   readonly compile = new CompileController(this);
@@ -146,8 +152,38 @@ export class EditorStore {
     this.set({ cooldownActive: active, recompileLabel });
   }
 
+  private clearNotice(): void {
+    if (this.noticeTimer !== null) {
+      window.clearTimeout(this.noticeTimer);
+      this.noticeTimer = null;
+    }
+  }
+
   status(text: string, kind: StatusKind = 'neutral', fromCompile = false): void {
+    if (kind === 'error') {
+      this.clearNotice();
+      this.set({ statusText: text, statusKind: kind, statusFromCompile: fromCompile, notice: '' });
+      return;
+    }
     this.set({ statusText: text, statusKind: kind, statusFromCompile: fromCompile });
+  }
+
+  /** Shows a short visible confirmation that clears itself after ~4 s; errors stay. */
+  confirm(text: string, kind: StatusKind = 'ok'): void {
+    this.clearNotice();
+    this.set({ statusText: text, statusKind: kind, statusFromCompile: false, notice: text });
+    this.noticeTimer = window.setTimeout(() => {
+      this.noticeTimer = null;
+      if (this.mounted && this.state.notice === text) {
+        this.set({ notice: '' });
+      }
+    }, NOTICE_DURATION_MS);
+  }
+
+  setZoomLabel(zoomLabel: string): void {
+    if (this.state.zoomLabel !== zoomLabel) {
+      this.set({ zoomLabel });
+    }
   }
 
   // --- lifecycle -------------------------------------------------------------
@@ -214,6 +250,7 @@ export class EditorStore {
   dispose(): void {
     this.mounted = false;
     this.generation++;
+    this.clearNotice();
     this.compile.dispose();
     void this.flushPendingSave();
     this.unlisten?.();
@@ -450,7 +487,7 @@ export class EditorStore {
     if (!next || next === proj.name) return false;
     const updated = { ...proj, name: next, updatedAt: Date.now() };
     this.updateProject(updated);
-    this.status(`Renamed project to "${next}"`, 'ok');
+    this.confirm(`Renamed project to "${next}"`, 'ok');
     await this.flushProject(proj.id);
     return true;
   }
@@ -521,7 +558,7 @@ export class EditorStore {
     if (proj.engine === next) return;
     const updated = { ...proj, engine: next, updatedAt: Date.now() };
     this.updateProject(updated);
-    this.status(`Switched engine to ${next}`);
+    this.confirm(`Switched engine to ${next}`, 'neutral');
     await this.flushProject(proj.id);
   }
 
@@ -550,7 +587,7 @@ export class EditorStore {
       };
       await this.addProject(proj);
       if (generation === this.generation && this.state.activeProject?.id === proj.id) {
-        this.status(`Imported "${proj.name}" (${proj.files.length} files)`, 'ok');
+        this.confirm(`Imported "${proj.name}" (${proj.files.length} files)`, 'ok');
       }
       return;
     }
@@ -579,7 +616,7 @@ export class EditorStore {
       };
       await this.addProject(proj);
       if (generation === this.generation && this.state.activeProject?.id === proj.id) {
-        this.status(`Imported "${mainFile}" as new project`, 'ok');
+        this.confirm(`Imported "${mainFile}" as new project`, 'ok');
       }
       return;
     }
@@ -605,7 +642,7 @@ export class EditorStore {
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      this.status(`Exported ${safeName}.zip`, 'ok');
+      this.confirm(`Exported ${safeName}.zip`, 'ok');
     } catch (err) {
       this.status(`Export failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     }
@@ -695,7 +732,7 @@ export class EditorStore {
     };
     const updated = withFiles(proj, [...proj.files, entry]);
     this.updateProject(updated, {}, entry);
-    this.status(`Created ${raw}`, 'ok');
+    this.confirm(`Created ${raw}`, 'ok');
     await this.flushProject(proj.id);
   }
 
@@ -727,7 +764,7 @@ export class EditorStore {
       updated.updatedAt = Date.now();
     }
     this.updateProject(updated, {}, updated.files.find((f) => f.path === next));
-    this.status(`Renamed ${oldPath} to ${next}`, 'ok');
+    this.confirm(`Renamed ${oldPath} to ${next}`, 'ok');
     await this.flushProject(proj.id);
   }
 
@@ -743,7 +780,7 @@ export class EditorStore {
     if (proj.mainFile === path) return;
     const updated = { ...proj, mainFile: path, updatedAt: Date.now() };
     this.updateProject(updated);
-    this.status(`Set ${path} as main entry file`, 'ok');
+    this.confirm(`Set ${path} as main entry file`, 'ok');
     await this.flushProject(proj.id);
   }
 
@@ -763,7 +800,7 @@ export class EditorStore {
       if (proj.mainFile === path) mainFile = fallbackTex.path;
     }
     this.updateProject({ ...withFiles(proj, remaining), mainFile }, {}, remaining.find((f) => f.path === mainFile));
-    this.status(`Deleted ${path}`, 'ok');
+    this.confirm(`Deleted ${path}`, 'ok');
     await this.flushProject(proj.id);
   }
 
@@ -853,7 +890,7 @@ export class EditorStore {
       const updated = withFiles(current, files);
       if (stillSelected()) {
         this.updateProject(updated, {}, lastAdded);
-        this.status(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok');
+        this.confirm(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok');
       } else {
         if (this.state.activeProject?.id === current.id) {
           const path = this.state.activeFilePath;

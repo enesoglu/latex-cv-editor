@@ -33,12 +33,12 @@ test.describe('open', () => {
         active: false,
       },
     ]);
-    await expect(page.locator('#file-count')).toHaveText('2 / 50');
+    await expect(page.locator('#file-count')).toHaveText('2 of 50 files');
     await expect(page.locator('#active-file-label')).toHaveText('main.tex');
     await expect(page.locator('.bar-status')).toContainText('Saved');
     await expect(page.locator('#engine-select')).toHaveValue('pdflatex');
     await expect(page.locator('#project-size-label')).toHaveText(
-      `${fmtBytes(MAIN_SIZE + EXPERIENCE_SIZE)} / 10 MB`,
+      `${fmtBytes(MAIN_SIZE + EXPERIENCE_SIZE)} of 10 MB`,
     );
     expect(await editorText(page)).toBe(MAIN_TEX);
 

@@ -264,7 +264,7 @@ test.describe('file actions', () => {
     await editName(page, 'file', 'new-file-btn', 'sections/hobbies.tex');
     await expect(status(page)).toHaveText('Created sections/hobbies.tex');
     await expect(status(page)).toHaveClass('status-msg ok');
-    await expect(page.locator('#file-count')).toHaveText('3 / 50');
+    await expect(page.locator('#file-count')).toHaveText('3 of 50 files');
     await expect(page.locator('#active-file-label')).toHaveText('sections/hobbies.tex');
     expect(await editorText(page)).toBe('% sections/hobbies.tex\n');
     expect((await fileList(page)).map((f) => f.name)).toEqual([
@@ -290,7 +290,7 @@ test.describe('file actions', () => {
 
     await menuClick(page, 'file', 'new-file-btn');
     await page.keyboard.press('Escape');
-    await expect(page.locator('#file-count')).toHaveText('2 / 50');
+    await expect(page.locator('#file-count')).toHaveText('2 of 50 files');
   });
 
   test('renames a file, keeps the selection, and retains the main entry point', async ({ page }) => {
@@ -298,13 +298,13 @@ test.describe('file actions', () => {
 
     await fileItem(page, 'sections/experience.tex').click();
     await expect(page.locator('#active-file-label')).toHaveText('sections/experience.tex');
-    await editName(page, 'file', 'rename-file-btn', 'sections/work.tex');
+    await editName(page, 'file-actions', 'rename-file-btn', 'sections/work.tex');
     await expect(status(page)).toHaveText('Renamed sections/experience.tex to sections/work.tex');
     await expect(page.locator('#active-file-label')).toHaveText('sections/work.tex');
 
     // Renaming the main file updates the project's main entry point.
     await fileItem(page, 'main.tex').click();
-    await editName(page, 'file', 'rename-file-btn', 'cv-main.tex');
+    await editName(page, 'file-actions', 'rename-file-btn', 'cv-main.tex');
     await expect(status(page)).toHaveText('Renamed main.tex to cv-main.tex');
     const files = await fileList(page);
     expect(files.map((f) => [f.name, f.main])).toEqual([
@@ -326,7 +326,7 @@ test.describe('file actions', () => {
     await openApp(page);
 
     await fileItem(page, 'sections/experience.tex').click();
-    await editName(page, 'file', 'rename-file-btn', 'main.tex');
+    await editName(page, 'file-actions', 'rename-file-btn', 'main.tex');
     await expect(status(page)).toHaveText('File "main.tex" already exists.');
     expect((await fileList(page)).map((f) => f.name)).toHaveLength(2);
   });
@@ -336,7 +336,7 @@ test.describe('file actions', () => {
 
     await fileItem(page, 'sections/experience.tex').click();
     await expect(page.locator('#set-main-btn')).toBeEnabled();
-    await menuClick(page, 'file', 'set-main-btn');
+    await menuClick(page, 'file-actions', 'set-main-btn');
     await expect(status(page)).toHaveText('Set sections/experience.tex as main entry file');
     const files = await fileList(page);
     expect(files.map((f) => [f.name, f.main])).toEqual([
@@ -354,10 +354,10 @@ test.describe('file actions', () => {
     await openApp(page);
 
     await fileItem(page, 'sections/experience.tex').click();
-    await menuClick(page, 'file', 'delete-file-btn');
+    await menuClick(page, 'file-actions', 'delete-file-btn');
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(status(page)).toHaveText('Deleted sections/experience.tex');
-    await expect(page.locator('#file-count')).toHaveText('1 / 50');
+    await expect(page.locator('#file-count')).toHaveText('1 of 50 files');
     await expect(page.locator('#active-file-label')).toHaveText('main.tex');
     expect((await fileList(page)).map((f) => f.name)).toEqual(['main.tex']);
 
@@ -369,7 +369,7 @@ test.describe('file actions', () => {
     const api = await openApp(page);
 
     await fileItem(page, 'main.tex').click();
-    await menuClick(page, 'file', 'delete-file-btn');
+    await menuClick(page, 'file-actions', 'delete-file-btn');
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(status(page)).toHaveText('Deleted main.tex');
     await expect(page.locator('#active-file-label')).toHaveText('sections/experience.tex');
@@ -392,7 +392,7 @@ test.describe('file actions', () => {
     });
 
     await expect(status(page)).toHaveText('Added 1 file to project');
-    await expect(page.locator('#file-count')).toHaveText('3 / 50');
+    await expect(page.locator('#file-count')).toHaveText('3 of 50 files');
     expect((await fileList(page)).find((f) => f.name === 'photo.png')).toEqual({
       name: 'photo.png',
       main: false,
@@ -417,7 +417,7 @@ test.describe('file actions', () => {
     });
 
     await expect(status(page)).toHaveText('Added 1 file to project');
-    await expect(page.locator('#file-count')).toHaveText('2 / 50');
+    await expect(page.locator('#file-count')).toHaveText('2 of 50 files');
     await expect(page.locator('#active-file-label')).toHaveText('main.tex');
     expect(await editorText(page)).toBe('% replaced main\n');
   });
@@ -433,7 +433,7 @@ test.describe('file actions', () => {
 
     await expect(status(page)).toHaveText('Skipped "huge.png": exceeds 5 MB limit');
     await expect(status(page)).toHaveClass('status-msg error');
-    await expect(page.locator('#file-count')).toHaveText('2 / 50');
+    await expect(page.locator('#file-count')).toHaveText('2 of 50 files');
     expect((await fileList(page)).map((f) => f.name)).not.toContain('huge.png');
   });
 });

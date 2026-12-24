@@ -65,3 +65,42 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+export interface ProjectLimitsDisplay {
+  countText: string;
+  sizeText: string;
+  overFiles: boolean;
+  overSize: boolean;
+  overLimit: boolean;
+  reason: string;
+}
+
+export function formatLimitSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return formatBytes(bytes);
+  const mb = bytes / (1024 * 1024);
+  if (bytes > MAX_REQUEST_BYTES && mb.toFixed(1) === '10.0') {
+    return (Math.ceil(mb * 10) / 10).toFixed(1);
+  }
+  return mb.toFixed(1);
+}
+
+export function formatProjectLimits(fileCount: number, totalBytes: number): ProjectLimitsDisplay {
+  const overFiles = fileCount > MAX_FILES;
+  const overSize = totalBytes > MAX_REQUEST_BYTES;
+  const overLimit = overFiles || overSize;
+  const reason = overFiles && overSize
+    ? 'Over file and size limits'
+    : overFiles
+      ? 'Over file limit'
+      : overSize
+        ? 'Over size limit'
+        : '';
+  return {
+    countText: `${fileCount} of ${MAX_FILES} files`,
+    sizeText: `${formatLimitSize(totalBytes)} of 10 MB`,
+    overFiles,
+    overSize,
+    overLimit,
+    reason,
+  };
+}

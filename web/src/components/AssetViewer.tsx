@@ -38,7 +38,7 @@ export function AssetViewer({ file }: { file: ProjectFile }) {
         className="btn btn-primary"
         onClick={() => {
           void navigator.clipboard?.writeText(snippet);
-          store.status(`Copied snippet for ${file.path}`, 'ok');
+          store.confirm(`Copied snippet for ${file.path}`);
         }}
       >
         Copy LaTeX snippet

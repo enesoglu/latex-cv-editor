@@ -73,6 +73,7 @@ export class LatexEditor {
     this.extensions = [
       basicSetup,
       StreamLanguage.define(stex),
+      EditorView.lineWrapping,
       syntaxHighlighting(latexHighlight),
       editorTheme,
       saveKeymap,

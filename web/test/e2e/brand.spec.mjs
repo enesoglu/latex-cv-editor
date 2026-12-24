@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { dbActiveId, dbMainText, menuClick, openApp, readDb, status, waitForDb } from './helpers.mjs';
+import {
+  dbActiveId,
+  dbMainText,
+  editName,
+  fileItem,
+  menuClick,
+  okCompileResult,
+  openApp,
+  readDb,
+  status,
+  waitForDb,
+} from './helpers.mjs';
+import { pngBytes } from './fixtures.mjs';
 
 test('follows the device until a theme choice and remembers the choice on reload', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
@@ -186,3 +198,247 @@ for (const width of [360, 390, 768, 1440]) {
     }
   });
 }
+
+test('wraps long lines in the LaTeX editor', async ({ page }) => {
+  await openApp(page);
+  const singleLineHeight = (await page.locator('.cm-content .cm-line').first().boundingBox()).height;
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText(`${'longword '.repeat(60)}\n`);
+  await expect(page.locator('.cm-content')).toHaveClass(/cm-lineWrapping/);
+  const wrappedLineHeight = await page.evaluate(() => {
+    const lines = Array.from(document.querySelectorAll('.cm-content .cm-line'));
+    return Math.max(...lines.map((line) => line.getBoundingClientRect().height));
+  });
+  expect(wrappedLineHeight).toBeGreaterThan(singleLineHeight * 1.5);
+  const overflow = await page.evaluate(() => {
+    const scroller = document.querySelector('.cm-scroller');
+    return scroller.scrollWidth - scroller.clientWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('separates Add file from File actions and returns focus on dialog close', async ({ page }) => {
+  await openApp(page);
+  const addTrigger = page.locator('#file-menu-trigger');
+  const actionsTrigger = page.locator('#file-actions-menu-trigger');
+  await expect(addTrigger).toHaveText('Add file');
+  await expect(actionsTrigger).toHaveText('File actions');
+
+  await addTrigger.click();
+  await expect(page.locator('#new-file-btn')).toBeVisible();
+  await expect(page.locator('#upload-asset-btn')).toBeVisible();
+  await expect(page.locator('#rename-file-btn')).toBeHidden();
+  await expect(page.locator('#set-main-btn')).toBeHidden();
+  await expect(page.locator('#delete-file-btn')).toBeHidden();
+
+  await actionsTrigger.click();
+  await expect(page.locator('#rename-file-btn')).toBeVisible();
+  await expect(page.locator('#set-main-btn')).toBeVisible();
+  await expect(page.locator('#delete-file-btn')).toBeVisible();
+  await expect(page.locator('#new-file-btn')).toBeHidden();
+
+  await page.locator('#rename-file-btn').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(actionsTrigger).toBeFocused();
+});
+
+test('shows quiet main label on the main file for sighted users and screen readers', async ({ page }) => {
+  await openApp(page);
+  const mainBtn = page.getByRole('button', { name: 'main.tex main' });
+  await expect(mainBtn).toBeVisible();
+  await expect(mainBtn.locator('.file-main')).toBeVisible();
+  await expect(mainBtn.locator('.file-main')).toHaveText('main');
+  await expect(fileItem(page, 'sections/experience.tex').locator('.file-main')).toHaveCount(0);
+
+  await fileItem(page, 'sections/experience.tex').click();
+  await menuClick(page, 'file-actions', 'set-main-btn');
+  await expect(page.getByRole('button', { name: 'sections/experience.tex main' })).toBeVisible();
+  await expect(fileItem(page, 'main.tex').locator('.file-main')).toHaveCount(0);
+});
+
+test('shows multi-page CV warning without opening the log and hides it for one page', async ({ page }) => {
+  await openApp(page, {
+    compile: ({ manifest, index }) => ({
+      json: okCompileResult({ manifest, pages: index === 0 ? 2 : 1 }),
+    }),
+  });
+  await expect(page.locator('#error-panel-body')).toBeHidden();
+  await expect(page.locator('#page-warning')).toBeVisible();
+  await expect(page.locator('#page-warning')).toContainText('⚠');
+  await expect(page.locator('#page-warning')).toContainText('CV is more than one page');
+
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await expect(page.locator('#page-warning')).toBeHidden();
+});
+
+test('shows file count and size limits at the end of the file list and flags when passed', async ({ page }) => {
+  await openApp(page);
+  const limits = page.locator('#file-list #file-limits');
+  await expect(limits).toBeVisible();
+  await expect(limits).toContainText('2 of 50 files');
+  await expect(limits).toContainText('of 10 MB');
+  await expect(limits).not.toHaveClass(/failure/);
+
+  const chunk = Buffer.alloc(4 * 1024 * 1024, 1);
+  await page.setInputFiles('#asset-upload-input', [
+    { name: 'a.pdf', mimeType: 'application/pdf', buffer: chunk },
+    { name: 'b.pdf', mimeType: 'application/pdf', buffer: chunk },
+    { name: 'c.pdf', mimeType: 'application/pdf', buffer: chunk },
+  ]);
+  await expect(limits).toHaveClass(/failure/);
+  await expect(limits).toContainText('5 of 50 files');
+  await expect(limits).toContainText('12.0 of 10 MB');
+  await expect(limits).toContainText('Over size limit');
+});
+
+test('error and log panel opens and closes anytime on desktop and shows last PDF details when closed', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page);
+
+  const toggle = page.locator('#toggle-error-panel-btn');
+  await expect(page.locator('#error-panel-body')).toBeHidden();
+  await expect(page.locator('#compile-meta')).toBeVisible();
+  await expect(page.locator('#compile-meta')).toHaveText(/pdflatex · .+ \(1\.2s\) · 1 page/);
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await toggle.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#error-panel-body')).toBeVisible();
+  await expect(page.locator('#full-log-view')).toBeVisible();
+
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#error-panel-body')).toBeHidden();
+
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#error-panel-body')).toBeVisible();
+});
+
+test('shows visible confirmations for actions, clears them after ~4s, and keeps errors', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openApp(page);
+  const bar = page.locator('.bar-status');
+
+  // Saved
+  await page.keyboard.insertText('% saved check\n');
+  await waitForDb(page, (db) => dbMainText(db).includes('% saved check'));
+  await expect(bar).toContainText('Saved');
+
+  // Engine changed
+  await page.locator('#project-menu-trigger').click();
+  await page.selectOption('#engine-select', 'xelatex');
+  await expect(bar).toContainText('Switched engine to xelatex');
+
+  // File added
+  await editName(page, 'file', 'new-file-btn', 'sections/skills.tex');
+  await expect(bar).toContainText('Created sections/skills.tex');
+
+  // File renamed
+  await editName(page, 'file-actions', 'rename-file-btn', 'sections/tech.tex');
+  await expect(bar).toContainText('Renamed sections/skills.tex to sections/tech.tex');
+
+  // Main file set
+  await menuClick(page, 'file-actions', 'set-main-btn');
+  await expect(bar).toContainText('Set sections/tech.tex as main entry file');
+
+  // File deleted
+  await menuClick(page, 'file-actions', 'delete-file-btn');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(bar).toContainText('Deleted sections/tech.tex');
+
+  // Project exported
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    menuClick(page, 'project', 'export-zip-btn'),
+  ]);
+  expect(download.suggestedFilename()).toBe('modern-cv.zip');
+  await expect(bar).toContainText('Exported modern-cv.zip');
+
+  // Snippet copied + auto-clear after ~4s + announced once + errors stay
+  await page.setInputFiles('#asset-upload-input', {
+    name: 'photo.png', mimeType: 'image/png', buffer: pngBytes(4, 4),
+  });
+  await expect(bar).toContainText('Added 1 file to project');
+  await expect(page.locator('#asset-viewer h4')).toHaveText('photo.png');
+  await waitForDb(page, (db) =>
+    db.stores.projects.records.some((r) => r.value.files.some((f) => f.path === 'photo.png')),
+  );
+  await expect(page.locator('[role="status"]')).toHaveCount(1);
+
+  await page.clock.install();
+  const beforeCopy = await page.evaluate(() => window.__statuses.length);
+  await page.evaluate(() => {
+    document.querySelector('#asset-viewer button').click();
+  });
+  await expect(bar).toContainText('Copied snippet for photo.png');
+  const afterCopy = await page.evaluate(() => window.__statuses.length);
+  expect(afterCopy).toBeGreaterThan(beforeCopy);
+
+  await page.clock.runFor(4100);
+  await expect(bar).not.toContainText('Copied snippet for photo.png');
+  await expect(bar).toContainText('Saved');
+  expect(await page.evaluate(() => window.__statuses.length)).toBe(afterCopy);
+
+  await page.setInputFiles('#project-import-input', {
+    name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a cv'),
+  });
+  await expect(bar).toContainText('Import failed:');
+  await page.clock.runFor(5000);
+  await expect(bar).toContainText('Import failed:');
+});
+
+test('shows visible Unsaved changes warning with Try again after a failed save', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    window.restorePut = () => { IDBObjectStore.prototype.put = put; };
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'projects') throw new DOMException('Synthetic write failure', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+
+  await page.keyboard.insertText('% unsaved visible');
+  const warning = page.locator('#save-warning');
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText('Unsaved changes');
+  await expect(page.locator('#retry-save-btn')).toBeVisible();
+
+  await page.evaluate(() => window.restorePut());
+  await page.locator('#retry-save-btn').click();
+  await expect(warning).toBeHidden();
+  await expect(page.locator('.bar-status')).toContainText('Saved');
+  await waitForDb(page, (db) => dbMainText(db).includes('% unsaved visible'));
+});
+
+test('template cards name their engine in quiet text and phone menu shows zoom level', async ({ page }) => {
+  await openApp(page);
+  await menuClick(page, 'project', 'new-project-btn');
+  const cards = page.locator('.template-card');
+  await expect(cards.nth(0).locator('.template-engine')).toBeVisible();
+  await expect(cards.nth(0).locator('.template-engine')).toHaveText('pdfLaTeX');
+  await expect(cards.nth(1).locator('.template-engine')).toBeVisible();
+  await expect(cards.nth(1).locator('.template-engine')).toHaveText('XeLaTeX');
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const menuPanel = page.locator('#project-menu-panel');
+  await page.locator('#project-menu-trigger').click();
+  await expect(page.locator('#phone-zoom-label')).toBeVisible();
+  await expect(page.locator('#phone-zoom-label')).toHaveText('Fit');
+
+  await menuPanel.getByRole('button', { name: 'Zoom in' }).click();
+  await page.locator('#project-menu-trigger').click();
+  await expect(page.locator('#phone-zoom-label')).toHaveText(/^\d+%$/);
+
+  await menuPanel.getByRole('button', { name: 'Fit width' }).click();
+  await page.locator('#project-menu-trigger').click();
+  await expect(page.locator('#phone-zoom-label')).toHaveText('Fit');
+});

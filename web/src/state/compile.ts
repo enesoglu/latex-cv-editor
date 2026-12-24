@@ -51,7 +51,7 @@ export class CompileController {
         const { generation, selectionVersion } = this.store;
         void this.store.flushPendingSave().then((saved) => {
           if (saved && generation === this.store.generation && selectionVersion === this.store.selectionVersion) {
-            this.store.status(`Saved locally (retry compile in ${rem}s)`);
+            this.store.confirm(`Saved locally (retry compile in ${rem}s)`, 'neutral');
           }
         });
       },

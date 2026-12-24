@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
-import { totalProjectBytes } from '../storage';
-import { formatBytes } from '../validation';
 import { AssetViewer } from './AssetViewer';
 import { useEditorState, useStore } from './useStore';
 
@@ -67,11 +65,7 @@ export function EditorPane() {
       </div>
       <div id="error-panel" ref={errorPanelRef}></div>
       {logDetails && createPortal(
-        <>
-          <span id="compile-meta">{state.compileMetaText}</span>
-          <span id="page-warning" hidden={!state.pageWarning}>CV is more than one page</span>
-          <span id="project-size-label">{project && `${formatBytes(totalProjectBytes(project))} / 10 MB`}</span>
-        </>,
+        <span id="compile-meta">{state.compileMetaText}</span>,
         logDetails,
       )}
     </section>

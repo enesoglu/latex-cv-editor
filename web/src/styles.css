@@ -122,6 +122,20 @@ a { color: inherit; }
 .phone-views, .phone-dots, .phone-tools, .menu-info .phone-home { display: none; }
 .bar-status { margin-left: auto; display: flex; gap: 8px; min-width: 0; max-width: 25%; }
 .bar-status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-notice { color: var(--quiet); }
+.save-warning {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.save-warning-hint { color: var(--quiet); }
+.save-retry-btn { min-height: 44px; font-weight: 700; text-decoration: underline; margin-left: auto; }
 #recompile-btn { min-width: 128px; }
 #pdf-download-btn { min-width: 146px; }
 
@@ -187,8 +201,29 @@ summary::-webkit-details-marker { display: none; }
 .file-item.active { font-weight: 800; }
 .file-item.active::before, .phone-views [aria-pressed='true']::before { background: var(--accent-text); }
 .file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.file-menu { margin: 0 20px 20px; }
+.file-main { flex: none; color: var(--quiet); font-size: 13px; font-weight: 400; }
+.file-limits {
+  margin: 12px 0 0;
+  padding: 12px 4px 0;
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.file-limits.failure { color: var(--error); }
+.file-menus { position: relative; display: grid; gap: 4px; margin: 0 20px 20px; }
+.file-menu { position: static; margin: 0; }
 .file-menu summary.btn { width: 100%; height: 52px; }
+.file-actions-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  color: var(--quiet);
+  font-weight: 500;
+}
+.file-actions-trigger:hover { color: var(--ink); text-decoration: underline; }
 .file-menu .menu-panel { top: auto; bottom: calc(100% + 4px); }
 .editor-header { display: none; }
 .editor-host { flex: 1; min-height: 0; }
@@ -204,6 +239,7 @@ summary::-webkit-details-marker { display: none; }
 .pdf-controls button { min-width: 45px; min-height: 44px; font-weight: 700; }
 #pdf-zoom-in, #pdf-zoom-out { display: grid; place-items: center; }
 .pdf-meta { color: var(--quiet); position: absolute; top: 16px; left: 23px; font-size: 15px; }
+.page-warning { margin: 0; padding: 0 23px 12px; color: var(--quiet); font-size: 14px; }
 .pdf-scroll { flex: 1; overflow: auto; padding: 0 clamp(16px, 9%, 56px) 24px; }
 .pdf-pages { display: flex; flex-direction: column; align-items: safe center; gap: 14px; }
 .pdf-page-wrap { background: white; flex: none; outline: 1px solid var(--line); outline-offset: -1px; }
@@ -212,17 +248,15 @@ summary::-webkit-details-marker { display: none; }
 .preview-placeholder { color: var(--quiet); margin: 30px auto; max-width: 32ch; }
 
 .error-panel { display: flex; flex-direction: column; max-height: 46%; padding: 8px 24px 19px; border-top: 1px solid var(--line); }
-.error-panel-header { display: flex; justify-content: space-between; align-items: center; min-height: 55px; gap: 8px; }
-.error-panel-title { font-size: 20px; font-weight: 800; }
-.error-panel-actions { display: flex; align-items: center; gap: 12px; }
+.error-panel.collapsed { padding-block: 0; }
+.error-panel-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; min-height: 44px; gap: 4px 12px; }
+.error-panel-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; min-width: 0; font-size: 20px; font-weight: 800; }
+.error-count-badge.ok { font-size: 14px; font-weight: 500; color: var(--quiet); }
+.error-panel-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; flex: none; margin-left: auto; }
 .error-panel-actions button { min-height: 44px; font-weight: 700; }
-@media (hover: hover) and (width >= 768px) {
-  #toggle-error-panel-btn { position: absolute; right: 24px; transform: translateY(-100%); opacity: 0; }
-  .error-panel:hover #toggle-error-panel-btn, #toggle-error-panel-btn:focus-visible { opacity: 1; }
-}
 .pane-editor { position: relative; }
 .error-panel-body { overflow: auto; }
-.log-details { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 10px 0; color: var(--quiet); font-size: 14px; }
+.log-details { color: var(--quiet); font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
 .error-item {
   font: inherit;
   display: flex;
@@ -277,7 +311,17 @@ summary::-webkit-details-marker { display: none; }
 .template-card strong { font-size: 18px; font-weight: 800; }
 .template-card input:checked ~ strong::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; background: var(--accent-text); }
 .template-desc { margin-top: 4px; color: var(--quiet); }
+.template-engine { margin-top: 2px; color: var(--quiet); font-size: 14px; }
 .template-page .btn-primary { min-height: 60px; min-width: 200px; font-size: 18px; }
+.phone-zoom-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 6px 4px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.phone-zoom-label { font-weight: 700; color: var(--ink); }
 
 @media (max-width: 1000px) {
   .home-link { margin-left: 0; }
@@ -307,8 +351,11 @@ summary::-webkit-details-marker { display: none; }
   .project-menu .menu-panel { left: auto; right: 0; }
   .bar-status { position: absolute; top: 92px; right: 20px; max-width: 52%; font-size: 15px; }
   .retry-storage { position: absolute; top: 120px; right: 20px; z-index: 1; }
-  .app-shell:not([data-view='Code']) .bar-status:not(:has(.failure)):not([data-retrying='true']) { display: none; }
+  .app-shell:not([data-view='Code']) .bar-status:not(:has(.failure)):not([data-retrying='true']):not([data-notice='true']) { display: none; }
   .app-shell:not([data-view='Code']) .bar-status { top: 77px; background: var(--paper); }
+  .save-warning { padding: 4px 20px; }
+  .app-shell[data-save-error='true'] .bar-status { top: 136px; }
+  .app-shell[data-save-error='true']:not([data-view='Code']) .bar-status { display: none; }
   .topbar #recompile-btn, .topbar #pdf-download-btn {
     position: fixed;
     inset: auto 20px max(20px, env(safe-area-inset-bottom));
@@ -330,6 +377,7 @@ summary::-webkit-details-marker { display: none; }
   #active-file-label { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file-item { min-height: 44px; }
   .pdf-scroll { padding: 23px 20px 8px; }
+  .page-warning { padding: 16px 20px 0; }
   .pdf-meta { position: static; margin-top: 20px; font-size: 16px; }
   .pdf-header { display: none; }
   .error-panel { padding-inline: 20px; }

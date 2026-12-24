@@ -91,6 +91,10 @@ export function ProjectMenu({ onAction, onView }: {
           Show full log
         </button>
         <div className="phone-tools">
+          <div className="phone-zoom-row">
+            <span>Zoom</span>
+            <span className="phone-zoom-label" id="phone-zoom-label">{state.zoomLabel}</span>
+          </div>
           <button type="button" onClick={() => run(() => { showPdf(); store.views.preview?.zoomOut(); })}>Zoom out</button>
           <button type="button" onClick={() => run(() => { showPdf(); store.views.preview?.fit(); })}>Fit width</button>
           <button type="button" onClick={() => run(() => { showPdf(); store.views.preview?.zoomIn(); })}>Zoom in</button>

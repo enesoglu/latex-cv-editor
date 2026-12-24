@@ -18,6 +18,8 @@ export class PdfPreview {
   private messageEl: HTMLElement;
   private zoomLabelEl: HTMLElement;
   private metaEl: HTMLElement;
+  private onZoomChange?: (label: string) => void;
+  readonly warningSlot: HTMLElement;
 
   private zoomMode: ZoomMode = 'fit';
   private pageWidth = 0;
@@ -31,8 +33,9 @@ export class PdfPreview {
   private resizeTimer: number | null = null;
   private resizeObserver: ResizeObserver;
 
-  constructor(paneEl: HTMLElement) {
+  constructor(paneEl: HTMLElement, onZoomChange?: (label: string) => void) {
     this.container = paneEl;
+    this.onZoomChange = onZoomChange;
     this.zoomMode = loadSavedZoom();
 
     this.container.innerHTML = `
@@ -51,6 +54,7 @@ export class PdfPreview {
           </button>
         </div>
       </div>
+      <div class="pdf-warning-slot"></div>
       <div class="pdf-scroll" id="pdf-scroll">
         <div class="preview-placeholder" id="pdf-message">Press Ctrl+S or click Recompile to generate a PDF.</div>
         <div class="pdf-pages" id="pdf-pages"></div>
@@ -58,6 +62,7 @@ export class PdfPreview {
       </div>
     `;
 
+    this.warningSlot = this.container.querySelector('.pdf-warning-slot')!;
     this.scrollEl = this.container.querySelector('#pdf-scroll')!;
     this.pagesEl = this.container.querySelector('#pdf-pages')!;
     this.messageEl = this.container.querySelector('#pdf-message')!;
@@ -200,8 +205,9 @@ export class PdfPreview {
   }
 
   private updateZoomLabel(): void {
-    this.zoomLabelEl.textContent =
-      this.zoomMode === 'fit' ? 'Fit' : `${Math.round(this.zoomMode * 100)}%`;
+    const label = this.zoomMode === 'fit' ? 'Fit' : `${Math.round(this.zoomMode * 100)}%`;
+    this.zoomLabelEl.textContent = label;
+    this.onZoomChange?.(label);
   }
 
   private showMessage(text: string): void {
