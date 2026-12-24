@@ -77,149 +77,49 @@ const state: AppState = {
   assetPreviewObjectUrl: null,
 };
 
-const app = document.getElementById('app');
-if (!app) {
-  throw new Error('Missing #app element');
-}
+// DOM references into the React-rendered shell; assigned by startEditorApp()
+// once React has committed the markup.
+let projectSelect: HTMLSelectElement;
+let newProjectBtn: HTMLButtonElement;
+let renameProjectBtn: HTMLButtonElement;
+let duplicateProjectBtn: HTMLButtonElement;
+let deleteProjectBtn: HTMLButtonElement;
+let engineSelect: HTMLSelectElement;
+let importBtn: HTMLButtonElement;
+let exportZipBtn: HTMLButtonElement;
+let recompileBtn: HTMLButtonElement;
 
-app.innerHTML = `
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="topbar-left">
-        <span class="brand">LaTeX CV Editor</span>
-        <select class="select-input project-select" id="project-select" title="Switch project"></select>
-        <button class="btn btn-xs" id="new-project-btn" type="button" title="Create a new project from a template">New / Templates</button>
-        <button class="btn btn-xs" id="rename-project-btn" type="button" title="Rename active project">Rename</button>
-        <button class="btn btn-xs" id="duplicate-project-btn" type="button" title="Duplicate active project">Duplicate</button>
-        <button class="btn btn-xs btn-danger" id="delete-project-btn" type="button" title="Delete active project">Delete</button>
-      </div>
-      <div class="topbar-right">
-        <label class="engine-picker" title="LaTeX compiler engine">
-          <span>Engine</span>
-          <select class="select-input" id="engine-select">
-            <option value="pdflatex">pdfLaTeX</option>
-            <option value="xelatex">XeLaTeX</option>
-          </select>
-        </label>
-        <button class="btn" id="import-btn" type="button" title="Import a .zip or .tex file as a new project">Import</button>
-        <button class="btn" id="export-zip-btn" type="button" title="Export project as .zip">Export .zip</button>
-        <button class="btn btn-primary" id="recompile-btn" type="button" title="Save &amp; Compile (Ctrl+S)">Recompile</button>
-      </div>
-    </header>
+let paneFiles: HTMLElement;
+let fileCountEl: HTMLElement;
+let newFileBtn: HTMLButtonElement;
+let uploadAssetBtn: HTMLButtonElement;
+let renameFileBtn: HTMLButtonElement;
+let setMainBtn: HTMLButtonElement;
+let deleteFileBtn: HTMLButtonElement;
+let fileListEl: HTMLElement;
 
-    <main class="workspace" id="workspace">
-      <aside class="pane pane-files" id="pane-files">
-        <div class="pane-header">
-          <span>Project Files</span>
-          <span id="file-count">0 / ${MAX_FILES}</span>
-        </div>
-        <div class="file-actions">
-          <button class="btn btn-xs" id="new-file-btn" type="button" title="Create a new .tex/.sty/.cls/.bib file">+ File</button>
-          <button class="btn btn-xs" id="upload-asset-btn" type="button" title="Upload PNG, JPG, PDF, or TeX file">Upload</button>
-          <button class="btn btn-xs" id="rename-file-btn" type="button" disabled title="Rename selected file">Rename</button>
-          <button class="btn btn-xs" id="set-main-btn" type="button" disabled title="Set selected .tex file as compile entry point">Set Main</button>
-          <button class="btn btn-xs btn-danger" id="delete-file-btn" type="button" disabled title="Delete selected file">Delete</button>
-        </div>
-        <div class="file-list" id="file-list"></div>
-        <div class="drop-hint" id="drop-hint">Drop .tex, .png, .jpg, or .pdf files here</div>
-      </aside>
+let activeFileLabel: HTMLElement;
+let editorHost: HTMLElement;
+let assetViewer: HTMLElement;
+let errorPanelEl: HTMLElement;
+let panePreview: HTMLElement;
 
-      <div class="splitter" id="splitter-left" role="separator" aria-orientation="vertical"></div>
+let statusMsg: HTMLElement;
+let compileMeta: HTMLElement;
+let pageWarning: HTMLElement;
+let projectSizeLabel: HTMLElement;
+let openLogBtn: HTMLButtonElement;
 
-      <section class="pane pane-editor" id="pane-editor">
-        <div class="pane-header">
-          <span id="active-file-label">Editor</span>
-          <span id="editor-hint">Saved locally in browser · Ctrl+S to compile</span>
-        </div>
-        <div class="editor-host" id="editor-host"></div>
-        <div class="asset-viewer hidden" id="asset-viewer"></div>
-        <div id="error-panel"></div>
-      </section>
+let assetUploadInput: HTMLInputElement;
+let projectImportInput: HTMLInputElement;
+let templateModal: HTMLElement;
+let templateModalClose: HTMLButtonElement;
+let newProjectNameInput: HTMLInputElement;
+let templateGrid: HTMLElement;
 
-      <div class="splitter" id="splitter-right" role="separator" aria-orientation="vertical"></div>
-
-      <section class="pane pane-preview" id="pane-preview"></section>
-    </main>
-
-    <footer class="statusbar">
-      <div class="status-left">
-        <span class="status-msg" id="status-msg">Initializing...</span>
-        <span class="compile-meta" id="compile-meta"></span>
-        <span class="page-warning hidden" id="page-warning">CV is more than one page</span>
-      </div>
-      <div class="status-right">
-        <span class="project-size" id="project-size-label"></span>
-        <button class="btn btn-xs" id="open-log-btn" type="button" disabled title="Inspect last compile log">Log</button>
-        <a class="privacy-link" href="/privacy" target="_blank" rel="noopener">Privacy</a>
-      </div>
-    </footer>
-  </div>
-
-  <input id="asset-upload-input" type="file" multiple accept=".tex,.cls,.sty,.bib,.png,.jpg,.jpeg,.pdf" class="hidden" />
-  <input id="project-import-input" type="file" accept=".zip,.tex" class="hidden" />
-
-  <div class="modal-backdrop hidden" id="template-modal" role="dialog" aria-modal="true">
-    <div class="modal-card modal-wide">
-      <div class="modal-header-row">
-        <h3 class="modal-title">New CV Project</h3>
-        <button class="btn btn-xs" id="template-modal-close" type="button">Close</button>
-      </div>
-      <label class="modal-field">
-        <span>Project name</span>
-        <input class="modal-input" id="new-project-name" type="text" placeholder="Software Engineer CV" autocomplete="off" />
-      </label>
-      <div class="template-grid" id="template-grid"></div>
-    </div>
-  </div>
-`;
-
-const projectSelect = document.getElementById('project-select') as HTMLSelectElement;
-const newProjectBtn = document.getElementById('new-project-btn') as HTMLButtonElement;
-const renameProjectBtn = document.getElementById('rename-project-btn') as HTMLButtonElement;
-const duplicateProjectBtn = document.getElementById('duplicate-project-btn') as HTMLButtonElement;
-const deleteProjectBtn = document.getElementById('delete-project-btn') as HTMLButtonElement;
-const engineSelect = document.getElementById('engine-select') as HTMLSelectElement;
-const importBtn = document.getElementById('import-btn') as HTMLButtonElement;
-const exportZipBtn = document.getElementById('export-zip-btn') as HTMLButtonElement;
-const recompileBtn = document.getElementById('recompile-btn') as HTMLButtonElement;
-
-const paneFiles = document.getElementById('pane-files')!;
-const fileCountEl = document.getElementById('file-count')!;
-const newFileBtn = document.getElementById('new-file-btn') as HTMLButtonElement;
-const uploadAssetBtn = document.getElementById('upload-asset-btn') as HTMLButtonElement;
-const renameFileBtn = document.getElementById('rename-file-btn') as HTMLButtonElement;
-const setMainBtn = document.getElementById('set-main-btn') as HTMLButtonElement;
-const deleteFileBtn = document.getElementById('delete-file-btn') as HTMLButtonElement;
-const fileListEl = document.getElementById('file-list')!;
-
-const activeFileLabel = document.getElementById('active-file-label')!;
-const editorHost = document.getElementById('editor-host')!;
-const assetViewer = document.getElementById('asset-viewer')!;
-const errorPanelEl = document.getElementById('error-panel')!;
-const panePreview = document.getElementById('pane-preview')!;
-
-const statusMsg = document.getElementById('status-msg')!;
-const compileMeta = document.getElementById('compile-meta')!;
-const pageWarning = document.getElementById('page-warning')!;
-const projectSizeLabel = document.getElementById('project-size-label')!;
-const openLogBtn = document.getElementById('open-log-btn') as HTMLButtonElement;
-
-const assetUploadInput = document.getElementById('asset-upload-input') as HTMLInputElement;
-const projectImportInput = document.getElementById('project-import-input') as HTMLInputElement;
-const templateModal = document.getElementById('template-modal')!;
-const templateModalClose = document.getElementById('template-modal-close') as HTMLButtonElement;
-const newProjectNameInput = document.getElementById('new-project-name') as HTMLInputElement;
-const templateGrid = document.getElementById('template-grid')!;
-
-const pdfPreview = new PdfPreview(panePreview);
-
-initSplitters({
-  workspace: document.getElementById('workspace')!,
-  leftPane: paneFiles,
-  rightPane: panePreview,
-  leftHandle: document.getElementById('splitter-left')!,
-  rightHandle: document.getElementById('splitter-right')!,
-});
+let pdfPreview: PdfPreview;
+let editor: LatexEditor;
+let errorPanel: ErrorPanel;
 
 let saveTimer: number | null = null;
 
@@ -246,38 +146,6 @@ function handleSaveShortcut(): void {
     },
   );
 }
-
-const editor = new LatexEditor({
-  parent: editorHost,
-  onChange: (content) => {
-    const proj = state.activeProject;
-    const path = state.activeFilePath;
-    if (!proj || !path) return;
-    const file = proj.files.find((f) => f.path === path);
-    if (!file || file.kind !== 'text') return;
-
-    file.text = content;
-    file.size = new TextEncoder().encode(content).byteLength;
-    file.updatedAt = Date.now();
-    proj.updatedAt = Date.now();
-    updateProjectSizeLabel();
-    renderFileList();
-    scheduleProjectSave(proj);
-  },
-  onSave: () => {
-    handleSaveShortcut();
-  },
-});
-
-const errorPanel = new ErrorPanel({
-  rootEl: errorPanelEl,
-  onJumpToLine: (line) => {
-    if (state.activeProject && state.activeFilePath !== state.activeProject.mainFile) {
-      selectFile(state.activeProject.mainFile);
-    }
-    editor.jumpToLine(line);
-  },
-});
 
 function scheduleProjectSave(proj: ProjectRecord): void {
   if (saveTimer !== null) {
@@ -822,279 +690,365 @@ async function handleProjectImport(file: File): Promise<void> {
   throw new Error('Please choose a .zip archive or a .tex file.');
 }
 
-// Event listeners
-projectSelect.addEventListener('change', () => {
-  void openProject(projectSelect.value, true);
-});
+/**
+ * Wires the imperative editor app to the React-rendered shell. Called once
+ * from main.tsx after React commits the markup.
+ */
+export function startEditorApp(): void {
+  projectSelect = document.getElementById('project-select') as HTMLSelectElement;
+  newProjectBtn = document.getElementById('new-project-btn') as HTMLButtonElement;
+  renameProjectBtn = document.getElementById('rename-project-btn') as HTMLButtonElement;
+  duplicateProjectBtn = document.getElementById('duplicate-project-btn') as HTMLButtonElement;
+  deleteProjectBtn = document.getElementById('delete-project-btn') as HTMLButtonElement;
+  engineSelect = document.getElementById('engine-select') as HTMLSelectElement;
+  importBtn = document.getElementById('import-btn') as HTMLButtonElement;
+  exportZipBtn = document.getElementById('export-zip-btn') as HTMLButtonElement;
+  recompileBtn = document.getElementById('recompile-btn') as HTMLButtonElement;
 
-engineSelect.addEventListener('change', () => {
-  const proj = state.activeProject;
-  if (!proj) return;
-  proj.engine = engineSelect.value === 'xelatex' ? 'xelatex' : 'pdflatex';
-  proj.updatedAt = Date.now();
-  void saveProject(proj);
-  setStatus(`Switched engine to ${proj.engine}`);
-});
+  paneFiles = document.getElementById('pane-files')!;
+  fileCountEl = document.getElementById('file-count')!;
+  newFileBtn = document.getElementById('new-file-btn') as HTMLButtonElement;
+  uploadAssetBtn = document.getElementById('upload-asset-btn') as HTMLButtonElement;
+  renameFileBtn = document.getElementById('rename-file-btn') as HTMLButtonElement;
+  setMainBtn = document.getElementById('set-main-btn') as HTMLButtonElement;
+  deleteFileBtn = document.getElementById('delete-file-btn') as HTMLButtonElement;
+  fileListEl = document.getElementById('file-list')!;
 
-newProjectBtn.addEventListener('click', openTemplateModal);
-templateModalClose.addEventListener('click', closeTemplateModal);
-templateModal.addEventListener('click', (e) => {
-  if (e.target === templateModal) closeTemplateModal();
-});
+  activeFileLabel = document.getElementById('active-file-label')!;
+  editorHost = document.getElementById('editor-host')!;
+  assetViewer = document.getElementById('asset-viewer')!;
+  errorPanelEl = document.getElementById('error-panel')!;
+  panePreview = document.getElementById('pane-preview')!;
 
-renameProjectBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  if (!proj) return;
-  const next = window.prompt('Rename project:', proj.name)?.trim();
-  if (!next || next === proj.name) return;
-  proj.name = next;
-  proj.updatedAt = Date.now();
-  void saveProject(proj);
-  renderProjectSelect();
-  setStatus(`Renamed project to "${next}"`, 'ok');
-});
+  statusMsg = document.getElementById('status-msg')!;
+  compileMeta = document.getElementById('compile-meta')!;
+  pageWarning = document.getElementById('page-warning')!;
+  projectSizeLabel = document.getElementById('project-size-label')!;
+  openLogBtn = document.getElementById('open-log-btn') as HTMLButtonElement;
 
-duplicateProjectBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  if (!proj) return;
-  const copy: ProjectRecord = {
-    id: createProjectId(),
-    name: `${proj.name} (Copy)`,
-    engine: proj.engine,
-    mainFile: proj.mainFile,
-    updatedAt: Date.now(),
-    files: cloneProjectFiles(proj.files),
-  };
-  void saveProject(copy).then(() => {
-    state.projects.unshift(copy);
-    void openProject(copy.id, true);
+  assetUploadInput = document.getElementById('asset-upload-input') as HTMLInputElement;
+  projectImportInput = document.getElementById('project-import-input') as HTMLInputElement;
+  templateModal = document.getElementById('template-modal')!;
+  templateModalClose = document.getElementById('template-modal-close') as HTMLButtonElement;
+  newProjectNameInput = document.getElementById('new-project-name') as HTMLInputElement;
+  templateGrid = document.getElementById('template-grid')!;
+
+  pdfPreview = new PdfPreview(panePreview);
+
+  initSplitters({
+    workspace: document.getElementById('workspace')!,
+    leftPane: paneFiles,
+    rightPane: panePreview,
+    leftHandle: document.getElementById('splitter-left')!,
+    rightHandle: document.getElementById('splitter-right')!,
   });
-});
 
-deleteProjectBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  if (!proj || state.projects.length <= 1) return;
-  if (!window.confirm(`Delete project "${proj.name}" from browser storage?`)) return;
+  editor = new LatexEditor({
+    parent: editorHost,
+    onChange: (content) => {
+      const proj = state.activeProject;
+      const path = state.activeFilePath;
+      if (!proj || !path) return;
+      const file = proj.files.find((f) => f.path === path);
+      if (!file || file.kind !== 'text') return;
 
-  const idToDelete = proj.id;
-  void deleteProject(idToDelete).then(() => {
-    state.projects = state.projects.filter((p) => p.id !== idToDelete);
-    const next = state.projects[0];
-    if (next) {
-      void openProject(next.id, true);
-    }
+      file.text = content;
+      file.size = new TextEncoder().encode(content).byteLength;
+      file.updatedAt = Date.now();
+      proj.updatedAt = Date.now();
+      updateProjectSizeLabel();
+      renderFileList();
+      scheduleProjectSave(proj);
+    },
+    onSave: () => {
+      handleSaveShortcut();
+    },
   });
-});
 
-newFileBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  if (!proj) return;
-  const raw = window.prompt('Enter relative path (e.g. sections/skills.tex):', 'sections/custom.tex')?.trim();
-  if (!raw) return;
-  const err = validateRelativePath(raw);
-  if (err) {
-    setStatus(err, 'error');
-    return;
-  }
-  if (!isTextFile(raw)) {
-    setStatus('New blank files must end with .tex, .cls, .sty, or .bib.', 'error');
-    return;
-  }
-  if (proj.files.some((f) => f.path === raw)) {
-    setStatus(`File "${raw}" already exists.`, 'error');
-    return;
-  }
-
-  proj.files.push({
-    path: raw,
-    kind: 'text',
-    text: `% ${raw}\n`,
-    size: raw.length + 3,
-    updatedAt: Date.now(),
+  errorPanel = new ErrorPanel({
+    rootEl: errorPanelEl,
+    onJumpToLine: (line) => {
+      if (state.activeProject && state.activeFilePath !== state.activeProject.mainFile) {
+        selectFile(state.activeProject.mainFile);
+      }
+      editor.jumpToLine(line);
+    },
   });
-  proj.updatedAt = Date.now();
-  void saveProject(proj);
-  updateProjectSizeLabel();
-  selectFile(raw);
-  setStatus(`Created ${raw}`, 'ok');
-});
 
-uploadAssetBtn.addEventListener('click', () => {
-  assetUploadInput.value = '';
-  assetUploadInput.click();
-});
+  // Event listeners
+  projectSelect.addEventListener('change', () => {
+    void openProject(projectSelect.value, true);
+  });
 
-assetUploadInput.addEventListener('change', () => {
-  if (assetUploadInput.files) {
-    void addUploadedFiles(assetUploadInput.files);
-  }
-});
+  engineSelect.addEventListener('change', () => {
+    const proj = state.activeProject;
+    if (!proj) return;
+    proj.engine = engineSelect.value === 'xelatex' ? 'xelatex' : 'pdflatex';
+    proj.updatedAt = Date.now();
+    void saveProject(proj);
+    setStatus(`Switched engine to ${proj.engine}`);
+  });
 
-paneFiles.addEventListener('dragover', (e) => {
-  e.preventDefault();
-  paneFiles.classList.add('drag-over');
-});
+  newProjectBtn.addEventListener('click', openTemplateModal);
+  templateModalClose.addEventListener('click', closeTemplateModal);
+  templateModal.addEventListener('click', (e) => {
+    if (e.target === templateModal) closeTemplateModal();
+  });
 
-paneFiles.addEventListener('dragleave', () => {
-  paneFiles.classList.remove('drag-over');
-});
+  renameProjectBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    if (!proj) return;
+    const next = window.prompt('Rename project:', proj.name)?.trim();
+    if (!next || next === proj.name) return;
+    proj.name = next;
+    proj.updatedAt = Date.now();
+    void saveProject(proj);
+    renderProjectSelect();
+    setStatus(`Renamed project to "${next}"`, 'ok');
+  });
 
-paneFiles.addEventListener('drop', (e) => {
-  e.preventDefault();
-  paneFiles.classList.remove('drag-over');
-  if (e.dataTransfer?.files) {
-    void addUploadedFiles(e.dataTransfer.files);
-  }
-});
+  duplicateProjectBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    if (!proj) return;
+    const copy: ProjectRecord = {
+      id: createProjectId(),
+      name: `${proj.name} (Copy)`,
+      engine: proj.engine,
+      mainFile: proj.mainFile,
+      updatedAt: Date.now(),
+      files: cloneProjectFiles(proj.files),
+    };
+    void saveProject(copy).then(() => {
+      state.projects.unshift(copy);
+      void openProject(copy.id, true);
+    });
+  });
 
-renameFileBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  const oldPath = state.activeFilePath;
-  if (!proj || !oldPath) return;
+  deleteProjectBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    if (!proj || state.projects.length <= 1) return;
+    if (!window.confirm(`Delete project "${proj.name}" from browser storage?`)) return;
 
-  const next = window.prompt('Rename file path:', oldPath)?.trim();
-  if (!next || next === oldPath) return;
+    const idToDelete = proj.id;
+    void deleteProject(idToDelete).then(() => {
+      state.projects = state.projects.filter((p) => p.id !== idToDelete);
+      const next = state.projects[0];
+      if (next) {
+        void openProject(next.id, true);
+      }
+    });
+  });
 
-  const err = validateRelativePath(next);
-  if (err) {
-    setStatus(err, 'error');
-    return;
-  }
-  if (proj.files.some((f) => f.path === next)) {
-    setStatus(`File "${next}" already exists.`, 'error');
-    return;
-  }
-  if (oldPath === proj.mainFile && !next.toLowerCase().endsWith('.tex')) {
-    setStatus('Main file must keep a .tex extension.', 'error');
-    return;
-  }
-
-  const target = proj.files.find((f) => f.path === oldPath);
-  if (!target) return;
-  target.path = next;
-  target.updatedAt = Date.now();
-  if (proj.mainFile === oldPath) {
-    proj.mainFile = next;
-  }
-  proj.updatedAt = Date.now();
-  void saveProject(proj);
-  selectFile(next);
-  setStatus(`Renamed ${oldPath} to ${next}`, 'ok');
-});
-
-setMainBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  const path = state.activeFilePath;
-  if (!proj || !path) return;
-  const err = validateMainTexPath(path);
-  if (err) {
-    setStatus(err, 'error');
-    return;
-  }
-  proj.mainFile = path;
-  proj.updatedAt = Date.now();
-  void saveProject(proj);
-  renderFileList();
-  updateButtons();
-  setStatus(`Set ${path} as main entry file`, 'ok');
-});
-
-deleteFileBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  const path = state.activeFilePath;
-  if (!proj || !path || proj.files.length <= 1) return;
-  if (!window.confirm(`Delete "${path}" from project?`)) return;
-
-  proj.files = proj.files.filter((f) => f.path !== path);
-  if (proj.mainFile === path) {
-    const fallbackTex = proj.files.find((f) => f.path.toLowerCase().endsWith('.tex'));
-    if (!fallbackTex) {
-      setStatus('Project must keep at least one .tex file.', 'error');
+  newFileBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    if (!proj) return;
+    const raw = window.prompt('Enter relative path (e.g. sections/skills.tex):', 'sections/custom.tex')?.trim();
+    if (!raw) return;
+    const err = validateRelativePath(raw);
+    if (err) {
+      setStatus(err, 'error');
       return;
     }
-    proj.mainFile = fallbackTex.path;
-  }
-  proj.updatedAt = Date.now();
-  void saveProject(proj);
-  updateProjectSizeLabel();
-  selectFile(proj.mainFile);
-  setStatus(`Deleted ${path}`, 'ok');
-});
+    if (!isTextFile(raw)) {
+      setStatus('New blank files must end with .tex, .cls, .sty, or .bib.', 'error');
+      return;
+    }
+    if (proj.files.some((f) => f.path === raw)) {
+      setStatus(`File "${raw}" already exists.`, 'error');
+      return;
+    }
 
-importBtn.addEventListener('click', () => {
-  projectImportInput.value = '';
-  projectImportInput.click();
-});
-
-projectImportInput.addEventListener('change', () => {
-  const file = projectImportInput.files?.[0];
-  if (!file) return;
-  void handleProjectImport(file).catch((err) => {
-    const msg = err instanceof Error ? err.message : String(err);
-    setStatus(`Import failed: ${msg}`, 'error');
+    proj.files.push({
+      path: raw,
+      kind: 'text',
+      text: `% ${raw}\n`,
+      size: raw.length + 3,
+      updatedAt: Date.now(),
+    });
+    proj.updatedAt = Date.now();
+    void saveProject(proj);
+    updateProjectSizeLabel();
+    selectFile(raw);
+    setStatus(`Created ${raw}`, 'ok');
   });
-});
 
-exportZipBtn.addEventListener('click', () => {
-  const proj = state.activeProject;
-  if (!proj) return;
-  void flushPendingSave().then(() => {
-    const zipBytes = exportProjectZip(proj);
-    const copy = new Uint8Array(zipBytes);
-    const blob = new Blob([copy.buffer], { type: 'application/zip' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const safeName = proj.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cv-project';
-    a.download = `${safeName}.zip`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatus(`Exported ${safeName}.zip`, 'ok');
+  uploadAssetBtn.addEventListener('click', () => {
+    assetUploadInput.value = '';
+    assetUploadInput.click();
   });
-});
 
-recompileBtn.addEventListener('click', () => {
-  void triggerCompile();
-});
+  assetUploadInput.addEventListener('change', () => {
+    if (assetUploadInput.files) {
+      void addUploadedFiles(assetUploadInput.files);
+    }
+  });
 
-openLogBtn.addEventListener('click', () => {
-  errorPanel.openLogManually();
-});
-
-window.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+  paneFiles.addEventListener('dragover', (e) => {
     e.preventDefault();
-    handleSaveShortcut();
-  }
-});
+    paneFiles.classList.add('drag-over');
+  });
 
-async function bootstrap(): Promise<void> {
-  try {
+  paneFiles.addEventListener('dragleave', () => {
+    paneFiles.classList.remove('drag-over');
+  });
+
+  paneFiles.addEventListener('drop', (e) => {
+    e.preventDefault();
+    paneFiles.classList.remove('drag-over');
+    if (e.dataTransfer?.files) {
+      void addUploadedFiles(e.dataTransfer.files);
+    }
+  });
+
+  renameFileBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    const oldPath = state.activeFilePath;
+    if (!proj || !oldPath) return;
+
+    const next = window.prompt('Rename file path:', oldPath)?.trim();
+    if (!next || next === oldPath) return;
+
+    const err = validateRelativePath(next);
+    if (err) {
+      setStatus(err, 'error');
+      return;
+    }
+    if (proj.files.some((f) => f.path === next)) {
+      setStatus(`File "${next}" already exists.`, 'error');
+      return;
+    }
+    if (oldPath === proj.mainFile && !next.toLowerCase().endsWith('.tex')) {
+      setStatus('Main file must keep a .tex extension.', 'error');
+      return;
+    }
+
+    const target = proj.files.find((f) => f.path === oldPath);
+    if (!target) return;
+    target.path = next;
+    target.updatedAt = Date.now();
+    if (proj.mainFile === oldPath) {
+      proj.mainFile = next;
+    }
+    proj.updatedAt = Date.now();
+    void saveProject(proj);
+    selectFile(next);
+    setStatus(`Renamed ${oldPath} to ${next}`, 'ok');
+  });
+
+  setMainBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    const path = state.activeFilePath;
+    if (!proj || !path) return;
+    const err = validateMainTexPath(path);
+    if (err) {
+      setStatus(err, 'error');
+      return;
+    }
+    proj.mainFile = path;
+    proj.updatedAt = Date.now();
+    void saveProject(proj);
+    renderFileList();
+    updateButtons();
+    setStatus(`Set ${path} as main entry file`, 'ok');
+  });
+
+  deleteFileBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    const path = state.activeFilePath;
+    if (!proj || !path || proj.files.length <= 1) return;
+    if (!window.confirm(`Delete "${path}" from project?`)) return;
+
+    proj.files = proj.files.filter((f) => f.path !== path);
+    if (proj.mainFile === path) {
+      const fallbackTex = proj.files.find((f) => f.path.toLowerCase().endsWith('.tex'));
+      if (!fallbackTex) {
+        setStatus('Project must keep at least one .tex file.', 'error');
+        return;
+      }
+      proj.mainFile = fallbackTex.path;
+    }
+    proj.updatedAt = Date.now();
+    void saveProject(proj);
+    updateProjectSizeLabel();
+    selectFile(proj.mainFile);
+    setStatus(`Deleted ${path}`, 'ok');
+  });
+
+  importBtn.addEventListener('click', () => {
+    projectImportInput.value = '';
+    projectImportInput.click();
+  });
+
+  projectImportInput.addEventListener('change', () => {
+    const file = projectImportInput.files?.[0];
+    if (!file) return;
+    void handleProjectImport(file).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatus(`Import failed: ${msg}`, 'error');
+    });
+  });
+
+  exportZipBtn.addEventListener('click', () => {
+    const proj = state.activeProject;
+    if (!proj) return;
+    void flushPendingSave().then(() => {
+      const zipBytes = exportProjectZip(proj);
+      const copy = new Uint8Array(zipBytes);
+      const blob = new Blob([copy.buffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = proj.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cv-project';
+      a.download = `${safeName}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus(`Exported ${safeName}.zip`, 'ok');
+    });
+  });
+
+  recompileBtn.addEventListener('click', () => {
+    void triggerCompile();
+  });
+
+  openLogBtn.addEventListener('click', () => {
+    errorPanel.openLogManually();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      handleSaveShortcut();
+    }
+  });
+
+  async function bootstrap(): Promise<void> {
     try {
-      state.templates = await fetchTemplates();
-    } catch {
-      state.templates = [FALLBACK_TEMPLATE];
-    }
+      try {
+        state.templates = await fetchTemplates();
+      } catch {
+        state.templates = [FALLBACK_TEMPLATE];
+      }
 
-    let projects = await listProjects();
-    if (projects.length === 0) {
-      const seedTpl = state.templates[0] ?? FALLBACK_TEMPLATE;
-      const seeded = projectFromTemplate(seedTpl, seedTpl.name);
-      await saveProject(seeded);
-      projects = [seeded];
-    }
-    state.projects = projects;
+      let projects = await listProjects();
+      if (projects.length === 0) {
+        const seedTpl = state.templates[0] ?? FALLBACK_TEMPLATE;
+        const seeded = projectFromTemplate(seedTpl, seedTpl.name);
+        await saveProject(seeded);
+        projects = [seeded];
+      }
+      state.projects = projects;
 
-    const lastActiveId = await getActiveProjectId();
-    const initial = projects.find((p) => p.id === lastActiveId) ?? projects[0];
-    await openProject(initial.id, true);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    setStatus(`Initialization error: ${msg}`, 'error');
+      const lastActiveId = await getActiveProjectId();
+      const initial = projects.find((p) => p.id === lastActiveId) ?? projects[0];
+      await openProject(initial.id, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setStatus(`Initialization error: ${msg}`, 'error');
+    }
   }
-}
 
-void bootstrap();
+  void bootstrap();
+}
