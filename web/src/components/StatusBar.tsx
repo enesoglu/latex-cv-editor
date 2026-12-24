@@ -6,6 +6,7 @@ import { useEditorState, useStore } from './useStore';
 export function StatusBar() {
   const store = useStore();
   const state = useEditorState();
+  const statusKind = state.saveError ? 'error' : state.statusKind;
 
   const sizeText = state.activeProject
     ? `${formatBytes(totalProjectBytes(state.activeProject))} / 10 MB`
@@ -15,11 +16,16 @@ export function StatusBar() {
     <footer className="statusbar">
       <div className="status-left">
         <span
-          className={state.statusKind === 'neutral' ? 'status-msg' : `status-msg ${state.statusKind}`}
+          className={statusKind === 'neutral' ? 'status-msg' : `status-msg ${statusKind}`}
           id="status-msg"
         >
-          {state.statusText}
+          {state.saveError || state.statusText}
         </span>
+        {!state.ready && state.statusKind === 'error' && (
+          <button className="btn btn-xs" type="button" onClick={() => void store.init()}>
+            Retry storage
+          </button>
+        )}
         <span className="compile-meta" id="compile-meta">
           {state.compileMetaText}
         </span>
