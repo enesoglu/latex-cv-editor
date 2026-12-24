@@ -27,6 +27,14 @@ const KEY_ACTIVE_PROJECT = 'activeProjectId';
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    let failed = false;
+    const fail = (err: Error) => {
+      failed = true;
+      window.clearTimeout(timeout);
+      reject(err);
+    };
+    const timeout = window.setTimeout(() => fail(new Error('Browser storage did not respond. Try again.')), 10_000);
+    req.onblocked = () => fail(new Error('Browser storage is blocked. Close other tabs using this app and try again.'));
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_PROJECTS)) {
@@ -36,62 +44,58 @@ function openDB(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_META);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
+    req.onsuccess = () => {
+      window.clearTimeout(timeout);
+      if (failed) req.result.close();
+      else resolve(req.result);
+    };
+    req.onerror = () => fail(req.error ?? new Error('Failed to open IndexedDB'));
   });
 }
 
 function txDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
     tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
   });
 }
 
-export async function listProjects(): Promise<ProjectRecord[]> {
+async function withStore<T>(
+  name: string,
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
   const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_PROJECTS, 'readonly');
-    const req = tx.objectStore(STORE_PROJECTS).getAll();
-    req.onsuccess = () => {
-      const items = (req.result as ProjectRecord[]) ?? [];
-      items.sort((a, b) => b.updatedAt - a.updatedAt);
-      resolve(items);
-    };
-    req.onerror = () => reject(req.error ?? new Error('Failed to list projects'));
-  });
+  try {
+    const tx = db.transaction(name, mode);
+    const request = run(tx.objectStore(name));
+    await txDone(tx);
+    return request.result;
+  } finally {
+    db.close();
+  }
+}
+
+export async function listProjects(): Promise<ProjectRecord[]> {
+  const items: ProjectRecord[] = await withStore(STORE_PROJECTS, 'readonly', (store) => store.getAll());
+  return items.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function saveProject(project: ProjectRecord): Promise<void> {
-  const db = await openDB();
-  const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-  tx.objectStore(STORE_PROJECTS).put(project);
-  await txDone(tx);
+  await withStore(STORE_PROJECTS, 'readwrite', (store) => store.put(project));
 }
 
 export async function deleteProject(id: string): Promise<void> {
-  const db = await openDB();
-  const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-  tx.objectStore(STORE_PROJECTS).delete(id);
-  await txDone(tx);
+  await withStore(STORE_PROJECTS, 'readwrite', (store) => store.delete(id));
 }
 
 export async function getActiveProjectId(): Promise<string | null> {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_META, 'readonly');
-    const req = tx.objectStore(STORE_META).get(KEY_ACTIVE_PROJECT);
-    req.onsuccess = () => resolve((req.result as string | undefined) ?? null);
-    req.onerror = () => reject(req.error ?? new Error('Failed to read active project'));
-  });
+  const id: string | undefined = await withStore(STORE_META, 'readonly', (store) => store.get(KEY_ACTIVE_PROJECT));
+  return id ?? null;
 }
 
 export async function setActiveProjectId(id: string): Promise<void> {
-  const db = await openDB();
-  const tx = db.transaction(STORE_META, 'readwrite');
-  tx.objectStore(STORE_META).put(id, KEY_ACTIVE_PROJECT);
-  await txDone(tx);
+  await withStore(STORE_META, 'readwrite', (store) => store.put(id, KEY_ACTIVE_PROJECT));
 }
 
 export function createProjectId(): string {

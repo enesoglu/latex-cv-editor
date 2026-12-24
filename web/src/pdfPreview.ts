@@ -90,6 +90,7 @@ export class PdfPreview {
 
   async renderBytes(bytes: Uint8Array, filename: string, preserveScroll: boolean): Promise<void> {
     const seq = ++this.renderSeq;
+    this.disposeCurrentDoc();
     const prevTop = preserveScroll ? this.scrollEl.scrollTop : 0;
     const prevLeft = preserveScroll ? this.scrollEl.scrollLeft : 0;
 
@@ -104,19 +105,16 @@ export class PdfPreview {
 
     try {
       const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(bytes) });
-      const doc = await loadingTask.promise;
-      if (seq !== this.renderSeq) {
-        void loadingTask.destroy();
-        return;
-      }
-
-      this.disposeCurrentDoc();
       this.currentLoadingTask = loadingTask;
+      const doc = await loadingTask.promise;
+      if (seq !== this.renderSeq) return;
+
       this.currentDoc = doc;
 
       await this.renderDocumentInternal(doc, seq, prevTop, prevLeft);
     } catch (err) {
       if (seq !== this.renderSeq) return;
+      this.disposeCurrentDoc();
       const msg = err instanceof Error ? err.message : String(err);
       this.pagesEl.replaceChildren();
       this.metaEl.textContent = 'Error';
@@ -153,6 +151,7 @@ export class PdfPreview {
   }
 
   destroy(): void {
+    this.renderSeq++;
     this.resizeObserver.disconnect();
     if (this.resizeTimer !== null) {
       window.clearTimeout(this.resizeTimer);
@@ -161,14 +160,11 @@ export class PdfPreview {
   }
 
   private disposeCurrentDoc(): void {
-    if (this.currentLoadingTask) {
-      void this.currentLoadingTask.destroy();
-      this.currentLoadingTask = null;
-    }
-    if (this.currentDoc) {
-      void this.currentDoc.cleanup();
-      this.currentDoc = null;
-    }
+    const task = this.currentLoadingTask;
+    this.currentLoadingTask = null;
+    this.currentDoc = null;
+    // PDF.js owns the document and worker; destruction can reject on a failed load.
+    void task?.destroy().catch(() => {});
   }
 
   private stepZoom(delta: number): void {
@@ -204,7 +200,13 @@ export class PdfPreview {
     const seq = ++this.renderSeq;
     const prevTop = preserveScroll ? this.scrollEl.scrollTop : 0;
     const prevLeft = preserveScroll ? this.scrollEl.scrollLeft : 0;
-    await this.renderDocumentInternal(doc, seq, prevTop, prevLeft);
+    try {
+      await this.renderDocumentInternal(doc, seq, prevTop, prevLeft);
+    } catch (err) {
+      if (seq === this.renderSeq) {
+        this.showMessage(`Failed to render PDF: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   private async renderDocumentInternal(

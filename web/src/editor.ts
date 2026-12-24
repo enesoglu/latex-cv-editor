@@ -1,5 +1,5 @@
 import { basicSetup } from 'codemirror';
-import { Compartment, EditorState, Prec } from '@codemirror/state';
+import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
@@ -44,8 +44,7 @@ const editorTheme = EditorView.theme({
 
 export class LatexEditor {
   private view: EditorView;
-  private readOnlyCompartment = new Compartment();
-  private suppressChange = false;
+  private readonly extensions: Extension[];
 
   constructor(opts: LatexEditorOptions) {
     const saveKeymap = Prec.highest(
@@ -60,25 +59,19 @@ export class LatexEditor {
       ]),
     );
 
-    const state = EditorState.create({
-      doc: '',
-      extensions: [
-        basicSetup,
-        StreamLanguage.define(stex),
-        EditorView.lineWrapping,
-        editorTheme,
-        saveKeymap,
-        this.readOnlyCompartment.of(EditorState.readOnly.of(false)),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && !this.suppressChange) {
-            opts.onChange(update.state.doc.toString());
-          }
-        }),
-      ],
-    });
+    this.extensions = [
+      basicSetup,
+      StreamLanguage.define(stex),
+      EditorView.lineWrapping,
+      editorTheme,
+      saveKeymap,
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) opts.onChange(update.state.doc.toString());
+      }),
+    ];
 
     this.view = new EditorView({
-      state,
+      state: EditorState.create({ extensions: this.extensions }),
       parent: opts.parent,
     });
   }
@@ -88,24 +81,7 @@ export class LatexEditor {
   }
 
   setContent(text: string): void {
-    this.suppressChange = true;
-    try {
-      this.view.dispatch({
-        changes: {
-          from: 0,
-          to: this.view.state.doc.length,
-          insert: text,
-        },
-      });
-    } finally {
-      this.suppressChange = false;
-    }
-  }
-
-  setReadOnly(readOnly: boolean): void {
-    this.view.dispatch({
-      effects: this.readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)),
-    });
+    this.view.setState(EditorState.create({ doc: text, extensions: this.extensions }));
   }
 
   jumpToLine(line: number): void {
