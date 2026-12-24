@@ -28,7 +28,7 @@ export function Topbar({ view, onView, onAction }: {
         ))}
       </nav>
       <ProjectMenu onAction={onAction} onView={onView} />
-      <div className="bar-status" role="status" data-retrying={state.cooldownActive}>
+      <div className="bar-status" data-retrying={state.cooldownActive}>
         <span className={failure || problem ? 'failure' : ''} title={state.saveError || status}>
           {failure || problem ? <span aria-hidden="true">⚠ </span> : status === 'Saved' ? <span aria-hidden="true">✓ </span> : null}
           {status}
@@ -37,7 +37,7 @@ export function Topbar({ view, onView, onAction }: {
         {problem && !failure && !state.cooldownActive && state.saving && <span>Saving</span>}
       </div>
       {!state.ready && state.statusKind === 'error' && (
-        <button className="btn" type="button" onClick={() => void store.init()}>Retry storage</button>
+        <button className="btn retry-storage" type="button" onClick={() => void store.init()}>Retry storage</button>
       )}
       <button className="btn" id="pdf-download-btn" type="button" disabled={!state.hasCompiledOnce}
         onClick={() => store.views.preview?.downloadCurrentPdf()}>Download PDF</button>

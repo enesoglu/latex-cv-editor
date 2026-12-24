@@ -110,6 +110,66 @@ test('keyboard can open and close the project menu and resize the pane', async (
   expect((await page.locator('#pane-files').boundingBox()).width).toBe(236);
 });
 
+test('phone renders the PDF at full width after compiling in Code', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await page.getByRole('button', { name: 'PDF', exact: true }).click();
+  await expect(page.locator('#preview-meta')).toHaveText(/^Page 1 of/);
+  expect((await page.locator('.pdf-page-wrap').first().boundingBox()).width).toBeGreaterThan(300);
+});
+
+test('phone zooms in from the width that fits', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await page.getByRole('button', { name: 'PDF', exact: true }).click();
+  const sheet = page.locator('.pdf-page-wrap').first();
+  await expect.poll(async () => (await sheet.boundingBox())?.width ?? 0).toBeGreaterThan(300);
+  const fit = (await sheet.boundingBox()).width;
+  await page.reload();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await page.locator('#project-menu-trigger').click();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => (await sheet.boundingBox())?.width ?? 0).toBeGreaterThan(fit);
+});
+
+test('opens and resizes when the browser blocks storage', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Blocked', 'SecurityError'); },
+    });
+  });
+  await openApp(page);
+  await page.getByRole('separator', { name: 'Resize files' }).focus();
+  await page.keyboard.press('ArrowRight');
+  expect((await page.locator('#pane-files').boundingBox()).width).toBe(236);
+  await page.locator('#pdf-zoom-in').click();
+  await expect(page.locator('#pdf-zoom-label')).toHaveText(/%$/);
+});
+
+test('closing a dialog returns the focus to its menu', async ({ page }) => {
+  await openApp(page);
+  for (const [menu, action] of [['project', 'rename-project-btn'], ['project', 'new-project-btn'], ['file', 'new-file-btn']]) {
+    await menuClick(page, menu, action);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.locator(`#${menu}-menu-trigger`)).toBeFocused();
+  }
+});
+
+test('a press outside closes the menus', async ({ page }) => {
+  await openApp(page);
+  await page.locator('#project-menu-trigger').click();
+  await page.locator('#pdf-scroll').click();
+  await expect(page.locator('#project-menu-trigger')).toHaveAttribute('aria-expanded', 'false');
+  await page.locator('#file-menu-trigger').click();
+  await expect(page.locator('#new-file-btn')).toBeVisible();
+  await page.locator('#pdf-scroll').click();
+  await expect(page.locator('#new-file-btn')).toBeHidden();
+});
+
 for (const width of [360, 390, 768, 1440]) {
   test(`workspace fits ${width}px without horizontal page scroll`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

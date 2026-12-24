@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { formatBytes, MAX_FILES } from '../validation';
 import type { EditAction } from './ActionDialog';
+import { useOutsidePress } from './useOutsidePress';
 import { useEditorState, useStore } from './useStore';
 
 export function FilesPane({ onAction, onCode }: {
@@ -13,6 +14,8 @@ export function FilesPane({ onAction, onCode }: {
   const summary = useRef<HTMLElement>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useOutsidePress(menu, menuOpen, () => { menu.current!.open = false; });
   const files = [...(project?.files ?? [])].sort((a, b) =>
     a.path === project?.mainFile ? -1 : b.path === project?.mainFile ? 1 : a.path.localeCompare(b.path));
   const isMain = activeFilePath === project?.mainFile;
@@ -48,7 +51,7 @@ export function FilesPane({ onAction, onCode }: {
           </button>
         ))}
       </div>
-      <details className="file-menu" ref={menu}
+      <details className="file-menu" ref={menu} onToggle={(event) => setMenuOpen(event.currentTarget.open)}
         onBlur={(event) => {
           if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
         }}

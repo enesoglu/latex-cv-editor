@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { EditAction } from './ActionDialog';
 import type { PhoneView } from './Topbar';
+import { useOutsidePress } from './useOutsidePress';
 import { useEditorState, useStore } from './useStore';
 
 export function ProjectMenu({ onAction, onView }: {
@@ -13,6 +15,8 @@ export function ProjectMenu({ onAction, onView }: {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useOutsidePress(menu, open, () => setOpen(false));
 
   function close() {
     trigger.current?.focus();
@@ -24,8 +28,13 @@ export function ProjectMenu({ onAction, onView }: {
     void Promise.resolve().then(action).catch((error) => store.status(String(error), 'error'));
   }
 
+  // The zoom step starts from the width that fits, which needs a visible pane.
+  function showPdf() {
+    flushSync(() => onView('PDF'));
+  }
+
   return (
-    <div className="project-menu"
+    <div className="project-menu" ref={menu}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -55,7 +64,7 @@ export function ProjectMenu({ onAction, onView }: {
         <input id="project-import-input" ref={input} type="file" accept=".zip,.tex" hidden
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) void store.importProjectFile(file).catch((error) => store.status(`Import failed: ${error.message}`, 'error'));
+            if (file) void store.importProjectFile(file).catch((error) => store.status(`Import failed: ${error instanceof Error ? error.message : String(error)}`, 'error'));
           }} />
         <button id="export-zip-btn" type="button" disabled={!project} onClick={() => run(() => store.exportZip())}>Export .zip</button>
         <button id="rename-project-btn" type="button" disabled={!project} onClick={() => {
@@ -82,9 +91,9 @@ export function ProjectMenu({ onAction, onView }: {
           Show full log
         </button>
         <div className="phone-tools">
-          <button type="button" onClick={() => run(() => { onView('PDF'); store.views.preview?.zoomOut(); })}>Zoom out</button>
-          <button type="button" onClick={() => run(() => { onView('PDF'); store.views.preview?.fit(); })}>Fit width</button>
-          <button type="button" onClick={() => run(() => { onView('PDF'); store.views.preview?.zoomIn(); })}>Zoom in</button>
+          <button type="button" onClick={() => run(() => { showPdf(); store.views.preview?.zoomOut(); })}>Zoom out</button>
+          <button type="button" onClick={() => run(() => { showPdf(); store.views.preview?.fit(); })}>Fit width</button>
+          <button type="button" onClick={() => run(() => { showPdf(); store.views.preview?.zoomIn(); })}>Zoom in</button>
         </div>
         <div className="menu-info">
           <span>{state.statusText}</span>

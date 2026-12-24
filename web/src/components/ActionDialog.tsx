@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 export type EditAction = {
   title: string;
@@ -12,7 +12,8 @@ export function ActionDialog({ action, close }: { action: EditAction; close: () 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  // A layout effect closes the dialog while it is still in the page, so the browser returns the focus.
+  useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();

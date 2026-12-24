@@ -1,5 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { readPreference, savePreference } from './preference';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -19,7 +20,9 @@ export class PdfPreview {
   private metaEl: HTMLElement;
 
   private zoomMode: ZoomMode = 'fit';
-  private lastFitScale = 1.0;
+  private pageWidth = 0;
+  /** A document arrived while the pane was hidden (phone); it renders when the pane shows. */
+  private renderOnShow = false;
   private currentLoadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
   private currentDoc: pdfjsLib.PDFDocumentProxy | null = null;
   private currentPdfBytes: Uint8Array | null = null;
@@ -75,7 +78,12 @@ export class PdfPreview {
     this.updateZoomLabel();
 
     this.resizeObserver = new ResizeObserver(() => {
-      if (this.zoomMode !== 'fit' || !this.currentDoc || !this.scrollEl.clientWidth) return;
+      if (!this.currentDoc || !this.scrollEl.clientWidth) return;
+      if (this.renderOnShow) {
+        void this.renderDocument(this.currentDoc, true);
+        return;
+      }
+      if (this.zoomMode !== 'fit') return;
       if (this.resizeTimer !== null) {
         window.clearTimeout(this.resizeTimer);
       }
@@ -171,9 +179,15 @@ export class PdfPreview {
   }
 
   private stepZoom(delta: number): void {
-    const base = this.zoomMode === 'fit' ? this.lastFitScale : this.zoomMode;
+    const base = this.zoomMode === 'fit' ? this.fitScale(this.pageWidth) : this.zoomMode;
     const next = clamp(Math.round((base + delta) * 100) / 100, MIN_ZOOM, MAX_ZOOM);
     this.setZoom(next);
+  }
+
+  private fitScale(pageWidth: number): number {
+    if (!pageWidth || !this.scrollEl.clientWidth) return 1;
+    const padding = parseFloat(getComputedStyle(this.scrollEl).paddingInlineStart);
+    return Math.min(Math.max(this.scrollEl.clientWidth - 2 * padding, 1) / pageWidth, MAX_ZOOM);
   }
 
   private setZoom(mode: ZoomMode): void {
@@ -230,8 +244,11 @@ export class PdfPreview {
   ): Promise<void> {
     const numPages = doc.numPages;
     const dpr = Math.max(window.devicePixelRatio || 1, 1);
-    const padding = parseFloat(getComputedStyle(this.scrollEl).paddingInlineStart);
-    const availableWidth = Math.max(this.scrollEl.clientWidth - 2 * padding, 1);
+    const firstPage = await doc.getPage(1);
+    if (seq !== this.renderSeq) return;
+    this.pageWidth = firstPage.getViewport({ scale: 1 }).width;
+    this.renderOnShow = !this.scrollEl.clientWidth;
+    if (this.renderOnShow) return;
 
     const fragment = document.createDocumentFragment();
     for (let pageNum = 1; pageNum <= numPages; pageNum++) {
@@ -239,9 +256,7 @@ export class PdfPreview {
       if (seq !== this.renderSeq) return;
 
       const baseViewport = page.getViewport({ scale: 1 });
-      const fitScale = Math.min(availableWidth / baseViewport.width, MAX_ZOOM);
-      this.lastFitScale = fitScale;
-      const scale = this.zoomMode === 'fit' ? fitScale : this.zoomMode;
+      const scale = this.zoomMode === 'fit' ? this.fitScale(baseViewport.width) : this.zoomMode;
 
       const cssViewport = page.getViewport({ scale });
       const renderViewport = page.getViewport({ scale: scale * dpr });
@@ -285,7 +300,7 @@ export class PdfPreview {
 }
 
 function loadSavedZoom(): ZoomMode {
-  const raw = localStorage.getItem(STORAGE_ZOOM_KEY);
+  const raw = readPreference(STORAGE_ZOOM_KEY);
   if (!raw || raw === 'fit') return 'fit';
   const num = Number(raw);
   if (Number.isFinite(num) && num >= MIN_ZOOM && num <= MAX_ZOOM) {
@@ -295,7 +310,7 @@ function loadSavedZoom(): ZoomMode {
 }
 
 function saveZoom(mode: ZoomMode): void {
-  localStorage.setItem(STORAGE_ZOOM_KEY, mode === 'fit' ? 'fit' : String(mode));
+  savePreference(STORAGE_ZOOM_KEY, mode === 'fit' ? 'fit' : String(mode));
 }
 
 function clamp(val: number, min: number, max: number): number {

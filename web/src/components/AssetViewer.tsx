@@ -35,7 +35,7 @@ export function AssetViewer({ file }: { file: ProjectFile }) {
       <code className="asset-snippet">{snippet}</code>
       <button
         type="button"
-        className="btn btn-xs btn-primary"
+        className="btn btn-primary"
         onClick={() => {
           void navigator.clipboard?.writeText(snippet);
           store.status(`Copied snippet for ${file.path}`, 'ok');

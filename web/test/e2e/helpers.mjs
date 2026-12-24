@@ -224,10 +224,6 @@ export function acceptPrompt(page, value) {
   page.once('dialog', (dialog) => dialog.accept(value));
 }
 
-export function dismissDialog(page) {
-  page.once('dialog', (dialog) => dialog.dismiss());
-}
-
 // --- IndexedDB access (runs inside the browser, no imports allowed) ----------------
 
 /**

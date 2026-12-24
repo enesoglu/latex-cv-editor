@@ -1,5 +1,6 @@
 @import '@fontsource-variable/onest';
 @import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-ext-400.css';
 
 :root {
   --paper: #fff;
@@ -305,6 +306,7 @@ summary::-webkit-details-marker { display: none; }
   #project-menu-trigger { width: 44px; justify-content: center; }
   .project-menu .menu-panel { left: auto; right: 0; }
   .bar-status { position: absolute; top: 92px; right: 20px; max-width: 52%; font-size: 15px; }
+  .retry-storage { position: absolute; top: 120px; right: 20px; z-index: 1; }
   .app-shell:not([data-view='Code']) .bar-status:not(:has(.failure)):not([data-retrying='true']) { display: none; }
   .app-shell:not([data-view='Code']) .bar-status { top: 77px; background: var(--paper); }
   .topbar #recompile-btn, .topbar #pdf-download-btn {
