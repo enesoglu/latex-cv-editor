@@ -3,12 +3,15 @@ import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
 import { PdfPreview } from '../pdfPreview';
 import {
+  adoptProject,
   cloneProjectFiles,
   createProjectId,
   deleteProject,
   getActiveProjectId,
   listProjects,
+  onOtherTabWrite,
   saveProject,
+  saveProjectNow,
   setActiveProjectId,
   type LatexEngine,
   type ProjectFile,
@@ -103,6 +106,9 @@ export class EditorStore {
   private openRequest = 0;
   private documentSelection = 0;
   private mounted = false;
+  /** Dirty projects another tab has written since they were read here. */
+  private stale = new Set<string>();
+  private unlisten: (() => void) | null = null;
 
   readonly views: EditorViews = { editor: null, preview: null, errors: null };
   readonly compile = new CompileController(this);
@@ -145,6 +151,9 @@ export class EditorStore {
 
   init(): Promise<void> {
     this.mounted = true;
+    this.unlisten ??= onOtherTabWrite((id) => {
+      if (this.dirty.has(id)) this.stale.add(id);
+    });
     // If this init was superseded (disposed) before its turn came, do not
     // run it: a StrictMode remount's init must not race the previous one.
     const calledAtGeneration = this.generation;
@@ -172,6 +181,9 @@ export class EditorStore {
       if (generation !== this.generation) return;
       let projects = await listProjects();
       if (generation !== this.generation) return;
+      for (const project of projects) {
+        if (!this.dirty.has(project.id)) adoptProject(project);
+      }
       for (const dirty of this.dirty.values()) {
         projects = this.includeProject(projects, dirty);
       }
@@ -201,6 +213,8 @@ export class EditorStore {
     this.generation++;
     this.compile.dispose();
     void this.flushPendingSave();
+    this.unlisten?.();
+    this.unlisten = null;
     this.set(initialState);
   }
 
@@ -263,7 +277,11 @@ export class EditorStore {
       while (!this.deletions.has(id) && (project = this.dirty.get(id))) {
         this.cancelSaveTimer(id);
         try {
-          await saveProject(project);
+          if (!await saveProject(project)) {
+            await this.flushProject(this.keepAsCopy(id));
+            return;
+          }
+          this.stale.delete(id);
           if (this.dirty.get(id) === project) this.dirty.delete(id);
           this.saveErrors.delete(id);
           this.publishSaveError();
@@ -281,6 +299,35 @@ export class EditorStore {
     }
   }
 
+  /**
+   * Another tab changed this project, so this tab's version moves to a new one
+   * and neither overwrites the other. Returns the new id.
+   */
+  private keepAsCopy(id: string): string {
+    const mine = this.dirty.get(id)!;
+    const copy = { ...mine, id: createProjectId(), name: `${mine.name} (this tab)` };
+    this.cancelSaveTimer(id);
+    this.dirty.delete(id);
+    this.stale.delete(id);
+    this.saveErrors.delete(id);
+    this.dirty.set(copy.id, copy);
+    const active = this.state.activeProject?.id === id;
+    const projects = this.includeProject(this.state.projects.filter((p) => p.id !== id), copy);
+    this.set({ projects, ...(active && { activeProject: copy }) });
+    if (active) {
+      this.status(`"${mine.name}" was changed in another tab. Your version is now "${copy.name}".`, 'error');
+      this.pointerWrite = this.pointerWrite.then(() => setActiveProjectId(copy.id)).catch(() => {});
+    }
+    // Bring the other tab's version back into the list.
+    void listProjects().then((stored) => {
+      const theirs = stored.find((p) => p.id === id);
+      if (!theirs || !this.mounted || this.dirty.has(id)) return;
+      adoptProject(theirs);
+      this.set({ projects: this.includeProject(this.state.projects, theirs) });
+    }).catch(() => {});
+    return copy.id;
+  }
+
   private publishSaveError(): void {
     const saveError = this.saveErrors.values().next().value ?? '';
     const saving = this.hasUnsavedChanges();
@@ -294,6 +341,11 @@ export class EditorStore {
   };
 
   pageHide = (): void => {
+    for (const id of [...this.dirty.keys()]) {
+      if (this.deletions.has(id)) continue;
+      const target = this.stale.has(id) ? this.keepAsCopy(id) : id;
+      saveProjectNow(this.dirty.get(target)!);
+    }
     void this.flushPendingSave();
   };
 
