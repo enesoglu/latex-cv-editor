@@ -37,6 +37,7 @@ export interface EditorState {
   hasCompiledOnce: boolean;
   statusText: string;
   statusKind: StatusKind;
+  saveError: string;
   compileMetaText: string;
   pageWarning: boolean;
   hasLog: boolean;
@@ -63,6 +64,7 @@ const initialState: EditorState = {
   hasCompiledOnce: false,
   statusText: 'Initializing...',
   statusKind: 'neutral',
+  saveError: '',
   compileMetaText: '',
   pageWarning: false,
   hasLog: false,
@@ -76,9 +78,8 @@ type Listener = () => void;
 /**
  * Single source of truth for the editor UI, consumed by React through
  * useSyncExternalStore. Keeps the previous main.ts behaviour: same strings,
- * same 250 ms autosave debounce, same IndexedDB format (untouched storage
- * module). Project/file records are updated immutably; the save timer tracks
- * the pending project id and always persists the newest version of it.
+ * same 250 ms autosave debounce and IndexedDB format. Dirty records are
+ * tracked and written independently of the active selection.
  *
  * `generation` separates store lifetimes (StrictMode remount, unmount):
  * async continuations from an older generation must not write state. `init`
@@ -88,13 +89,21 @@ type Listener = () => void;
 export class EditorStore {
   private _state: EditorState = initialState;
   private listeners = new Set<Listener>();
-  private saveTimer: number | null = null;
-  private pendingSaveProjectId: string | null = null;
+  private saveTimers = new Map<string, number>();
+  private dirty = new Map<string, ProjectRecord>();
+  private writes = new Map<string, Promise<void>>();
+  private saveErrors = new Map<string, string>();
+  private deletions = new Map<string, Promise<boolean>>();
   private initChain: Promise<void> = Promise.resolve();
+  private pointerWrite: Promise<void> = Promise.resolve();
+  private openRequest = 0;
+  private documentSelection = 0;
+  private mounted = false;
 
   readonly views: EditorViews = { editor: null, preview: null, errors: null };
   readonly compile = new CompileController(this);
   generation = 0;
+  selectionVersion = 0;
 
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener);
@@ -131,6 +140,7 @@ export class EditorStore {
   // --- lifecycle -------------------------------------------------------------
 
   init(): Promise<void> {
+    this.mounted = true;
     // If this init was superseded (disposed) before its turn came, do not
     // run it: a StrictMode remount's init must not race the previous one.
     const calledAtGeneration = this.generation;
@@ -154,19 +164,25 @@ export class EditorStore {
         this.set({ templates: [FALLBACK_TEMPLATE] });
       }
 
+      await Promise.all([this.pointerWrite, ...this.writes.values(), ...this.deletions.values()]);
+      if (generation !== this.generation) return;
       let projects = await listProjects();
       if (generation !== this.generation) return;
+      for (const dirty of this.dirty.values()) {
+        projects = this.includeProject(projects, dirty);
+      }
+      this.publishSaveError();
       if (projects.length === 0) {
         const seedTpl = this.state.templates[0] ?? FALLBACK_TEMPLATE;
         const seeded = projectFromTemplate(seedTpl, seedTpl.name);
-        await saveProject(seeded);
+        this.dirty.set(seeded.id, seeded);
+        await this.flushProject(seeded.id);
         if (generation !== this.generation) return;
         projects = [seeded];
       }
-      this.set({ projects, ready: true });
-
       const lastActiveId = await getActiveProjectId();
       if (generation !== this.generation) return;
+      this.set({ projects, ready: true });
       const initial = projects.find((p) => p.id === lastActiveId) ?? projects[0];
       await this.openProject(initial.id, true);
     } catch (err) {
@@ -177,76 +193,153 @@ export class EditorStore {
   }
 
   dispose(): void {
+    this.mounted = false;
     this.generation++;
     this.compile.dispose();
-    if (this.saveTimer !== null) {
-      window.clearTimeout(this.saveTimer);
-      this.saveTimer = null;
-    }
-    this.pendingSaveProjectId = null;
-    // A compile in flight from the old generation leaves its finally-block
-    // silent on purpose; the flag must not block a fresh generation.
-    this.set({ compiling: false, cooldownActive: false, recompileLabel: 'Recompile' });
+    void this.flushPendingSave();
+    this.set(initialState);
   }
 
   // --- saving ----------------------------------------------------------------
 
-  scheduleSave(projectId: string): void {
-    if (this.saveTimer !== null) {
-      window.clearTimeout(this.saveTimer);
-    }
-    this.pendingSaveProjectId = projectId;
-    this.saveTimer = window.setTimeout(() => {
-      this.saveTimer = null;
-      void this.flushPendingSave();
-    }, AUTOSAVE_DELAY_MS);
+  private includeProject(projects: ProjectRecord[], project: ProjectRecord): ProjectRecord[] {
+    return projects.some((p) => p.id === project.id)
+      ? withProject(projects, project)
+      : [project, ...projects];
   }
 
-  async flushPendingSave(): Promise<void> {
-    if (this.saveTimer !== null) {
-      window.clearTimeout(this.saveTimer);
-      this.saveTimer = null;
-    }
-    const pendingId = this.pendingSaveProjectId;
-    this.pendingSaveProjectId = null;
-    const target =
-      (pendingId !== null
-        ? this.state.projects.find((p) => p.id === pendingId)
-        : null) ?? this.state.activeProject;
-    if (target) {
-      await saveProject(target);
+  private updateProject(project: ProjectRecord, patch: Partial<EditorState> = {}, select?: ProjectFile): void {
+    this.dirty.set(project.id, project);
+    if (select) this.loadDocument(select);
+    this.set({
+      projects: this.includeProject(this.state.projects, project),
+      activeProject: this.state.activeProject?.id === project.id ? project : this.state.activeProject,
+      ...patch,
+      ...(select && { activeFilePath: select.path }),
+    });
+    if (select?.kind === 'text') this.focusEditor();
+  }
+
+  private cancelSaveTimer(id: string): void {
+    window.clearTimeout(this.saveTimers.get(id));
+    this.saveTimers.delete(id);
+  }
+
+  private scheduleSave(id: string): void {
+    this.cancelSaveTimer(id);
+    if (!this.deletions.has(id)) {
+      this.saveTimers.set(id, window.setTimeout(() => void this.flushProject(id), AUTOSAVE_DELAY_MS));
     }
   }
+
+  hasUnsavedChanges(): boolean {
+    return this.dirty.size > 0;
+  }
+
+  async flushPendingSave(): Promise<boolean> {
+    await Promise.all(Array.from(this.dirty.keys(), (id) => this.flushProject(id)));
+    return !this.hasUnsavedChanges();
+  }
+
+  private flushProject(id: string): Promise<void> {
+    this.cancelSaveTimer(id);
+    const writing = this.writes.get(id);
+    if (writing) return writing;
+    if (!this.dirty.has(id) || this.deletions.has(id)) return Promise.resolve();
+
+    const work = this.writeDirtyProject(id);
+    this.writes.set(id, work);
+    return work;
+  }
+
+  private async writeDirtyProject(id: string): Promise<void> {
+    let project: ProjectRecord | undefined;
+    try {
+      while (!this.deletions.has(id) && (project = this.dirty.get(id))) {
+        this.cancelSaveTimer(id);
+        try {
+          await saveProject(project);
+          if (this.dirty.get(id) === project) this.dirty.delete(id);
+          this.saveErrors.delete(id);
+          this.publishSaveError();
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.saveErrors.set(id, `Could not save "${project.name}": ${msg}. Changes kept in this tab; retry with Ctrl+S.`);
+          this.publishSaveError();
+          // A later edit gets its own attempt; a failed revision waits for a retry.
+          if (this.dirty.get(id) === project) return;
+        }
+      }
+    } finally {
+      // In the same step as the last dirty check, so an edit that lands now starts its own write.
+      this.writes.delete(id);
+    }
+  }
+
+  private publishSaveError(): void {
+    const saveError = this.saveErrors.values().next().value ?? '';
+    if (this.mounted && saveError !== this.state.saveError) this.set({ saveError });
+  }
+
+  pageHidden = (): void => {
+    if (document.visibilityState === 'hidden') this.pageHide();
+  };
+
+  pageHide = (): void => {
+    void this.flushPendingSave();
+  };
+
+  warnBeforeUnload = (event: BeforeUnloadEvent): void => {
+    if (this.hasUnsavedChanges()) {
+      this.pageHide();
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  };
 
   // --- projects ----------------------------------------------------------------
 
   async openProject(projectId: string, autoCompile = false): Promise<void> {
     const generation = this.generation;
-    const project = this.state.projects.find((p) => p.id === projectId);
-    if (!project) return;
+    if (!this.canOpen(projectId)) return;
+    const request = ++this.openRequest;
+    const isCurrent = () => generation === this.generation && request === this.openRequest
+      && this.canOpen(projectId);
+    const outgoing = this.state.activeProject;
+    if (outgoing && outgoing.id !== projectId) await this.flushProject(outgoing.id);
+    if (!isCurrent()) return;
 
-    await this.flushPendingSave();
-    if (generation !== this.generation) return;
-    const active = this.state.projects.find((p) => p.id === projectId) ?? project;
+    // Keep the outgoing document editable until this request can commit.
+    const write = this.pointerWrite.then(async () => {
+      if (isCurrent()) await setActiveProjectId(projectId);
+    });
+    this.pointerWrite = write.catch(() => {});
+    let pointerError = '';
+    try {
+      await write;
+    } catch (err) {
+      pointerError = `Could not save the active project selection: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    if (!isCurrent()) return;
+    const active = this.state.projects.find((p) => p.id === projectId)!;
 
+    const initial = active.files.find((f) => f.path === active.mainFile) ?? active.files[0];
+    this.selectionVersion++;
+    this.loadDocument(initial);
     this.set({
       activeProject: active,
-      activeFilePath: null,
+      activeFilePath: initial?.path ?? null,
       hasCompiledOnce: false,
       compileMetaText: '',
       pageWarning: false,
       hasLog: false,
     });
-    await setActiveProjectId(active.id);
-    if (generation !== this.generation) return;
-
     this.views.errors?.clear();
     this.views.preview?.clear();
-
-    const initialFile =
-      active.files.find((f) => f.path === active.mainFile)?.path ?? active.files[0]?.path ?? null;
-    if (initialFile) {
-      this.selectFile(initialFile);
+    if (initial?.kind === 'text') this.focusEditor();
+    if (pointerError) {
+      this.status(pointerError, 'error');
+      return;
     }
     this.status(`Loaded project "${active.name}"`);
 
@@ -256,19 +349,26 @@ export class EditorStore {
       // both values to the DOM in the same task; React would batch them into
       // one render and drop the intermediate status.
       await new Promise((resolve) => window.setTimeout(resolve, 0));
-      if (generation !== this.generation) return;
+      if (!isCurrent()) return;
       void this.compile.trigger();
     }
   }
 
-  async createProjectFromTemplate(tpl: TemplateInfo, customName?: string): Promise<void> {
-    const project = projectFromTemplate(tpl, customName);
-    await saveProject(project);
-    this.set({
-      projects: [project, ...this.state.projects],
-      templateModalOpen: false,
-    });
+  private canOpen(id: string): boolean {
+    return !this.deletions.has(id) && this.state.projects.some((p) => p.id === id);
+  }
+
+  private async addProject(project: ProjectRecord, patch?: Partial<EditorState>): Promise<void> {
+    const generation = this.generation;
+    const request = this.openRequest;
+    this.updateProject(project, patch);
+    await this.flushProject(project.id);
+    if (generation !== this.generation || request !== this.openRequest) return;
     await this.openProject(project.id, true);
+  }
+
+  createProjectFromTemplate(tpl: TemplateInfo, customName?: string): Promise<void> {
+    return this.addProject(projectFromTemplate(tpl, customName), { templateModalOpen: false });
   }
 
   openTemplateModal(): void {
@@ -285,9 +385,9 @@ export class EditorStore {
     const next = nextName.trim();
     if (!next || next === proj.name) return false;
     const updated = { ...proj, name: next, updatedAt: Date.now() };
-    await saveProject(updated);
-    this.set({ projects: withProject(this.state.projects, updated), activeProject: updated });
+    this.updateProject(updated);
     this.status(`Renamed project to "${next}"`, 'ok');
+    await this.flushProject(proj.id);
     return true;
   }
 
@@ -302,37 +402,76 @@ export class EditorStore {
       updatedAt: Date.now(),
       files: cloneProjectFiles(proj.files),
     };
-    await saveProject(copy);
-    this.set({ projects: [copy, ...this.state.projects] });
-    await this.openProject(copy.id, true);
+    await this.addProject(copy);
   }
 
   async deleteActiveProject(): Promise<void> {
     const proj = this.state.activeProject;
-    if (!proj || this.state.projects.length <= 1) return;
-    const idToDelete = proj.id;
-    await deleteProject(idToDelete);
-    const projects = this.state.projects.filter((p) => p.id !== idToDelete);
-    this.set({ projects });
+    if (!proj || this.deletions.has(proj.id) || this.state.projects.length - this.deletions.size <= 1) return;
+    const generation = this.generation;
+    const id = proj.id;
+    this.cancelSaveTimer(id);
+    const deletion = this.removeProjectRecord(id);
+    this.deletions.set(id, deletion);
+    const deleted = await deletion;
+    this.deletions.delete(id);
+    if (generation !== this.generation) return;
+    if (!deleted) {
+      this.status(`Could not delete "${proj.name}" from browser storage.`, 'error');
+      if (this.dirty.has(id)) this.scheduleSave(id);
+      return;
+    }
+    const projects = this.state.projects.filter((p) => p.id !== id);
+    if (this.state.activeProject?.id !== id) {
+      this.set({ projects });
+      return;
+    }
+    this.selectionVersion++;
+    this.loadDocument();
+    this.views.errors?.clear();
+    this.views.preview?.clear();
+    this.set({ projects, activeProject: null, activeFilePath: null, hasLog: false });
     const next = projects[0];
     if (next) {
       await this.openProject(next.id, true);
     }
   }
 
+  private async removeProjectRecord(id: string): Promise<boolean> {
+    await this.writes.get(id);
+    try {
+      await deleteProject(id);
+    } catch {
+      return false;
+    }
+    this.dirty.delete(id);
+    this.saveErrors.delete(id);
+    this.publishSaveError();
+    return true;
+  }
+
   async setEngine(engine: string): Promise<void> {
     const proj = this.state.activeProject;
     if (!proj) return;
     const next: LatexEngine = engine === 'xelatex' ? 'xelatex' : 'pdflatex';
+    if (proj.engine === next) return;
     const updated = { ...proj, engine: next, updatedAt: Date.now() };
-    await saveProject(updated);
-    this.set({ projects: withProject(this.state.projects, updated), activeProject: updated });
+    this.updateProject(updated);
     this.status(`Switched engine to ${next}`);
+    await this.flushProject(proj.id);
   }
 
   async importProjectFile(file: File): Promise<void> {
+    const generation = this.generation;
     const lower = file.name.toLowerCase();
-    const buf = new Uint8Array(await file.arrayBuffer());
+    let buf: Uint8Array;
+    try {
+      buf = new Uint8Array(await file.arrayBuffer());
+    } catch (err) {
+      if (generation === this.generation) throw err;
+      return;
+    }
+    if (generation !== this.generation) return;
     const baseTitle = file.name.replace(/\.(zip|tex)$/i, '') || 'Imported CV';
 
     if (lower.endsWith('.zip')) {
@@ -345,10 +484,10 @@ export class EditorStore {
         updatedAt: Date.now(),
         files: imported.files,
       };
-      await saveProject(proj);
-      this.set({ projects: [proj, ...this.state.projects] });
-      await this.openProject(proj.id, true);
-      this.status(`Imported "${proj.name}" (${proj.files.length} files)`, 'ok');
+      await this.addProject(proj);
+      if (generation === this.generation && this.state.activeProject?.id === proj.id) {
+        this.status(`Imported "${proj.name}" (${proj.files.length} files)`, 'ok');
+      }
       return;
     }
 
@@ -374,10 +513,10 @@ export class EditorStore {
           },
         ],
       };
-      await saveProject(proj);
-      this.set({ projects: [proj, ...this.state.projects] });
-      await this.openProject(proj.id, true);
-      this.status(`Imported "${mainFile}" as new project`, 'ok');
+      await this.addProject(proj);
+      if (generation === this.generation && this.state.activeProject?.id === proj.id) {
+        this.status(`Imported "${mainFile}" as new project`, 'ok');
+      }
       return;
     }
 
@@ -385,10 +524,10 @@ export class EditorStore {
   }
 
   exportZip(): void {
-    const proj = this.state.activeProject;
-    if (!proj) return;
-    void this.flushPendingSave().then(() => {
-      const current = this.state.projects.find((p) => p.id === proj.id) ?? proj;
+    const current = this.state.activeProject;
+    if (!current) return;
+    void this.flushPendingSave();
+    try {
       const zipBytes = exportProjectZip(current);
       const copy = new Uint8Array(zipBytes);
       const blob = new Blob([copy.buffer], { type: 'application/zip' });
@@ -403,7 +542,9 @@ export class EditorStore {
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       this.status(`Exported ${safeName}.zip`, 'ok');
-    });
+    } catch (err) {
+      this.status(`Export failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    }
   }
 
   // --- files -------------------------------------------------------------------
@@ -414,20 +555,36 @@ export class EditorStore {
     const file = proj.files.find((f) => f.path === path);
     if (!file) return;
 
-    this.set({ activeFilePath: file.path });
-
-    if (file.kind === 'text') {
-      this.views.editor?.setReadOnly(false);
-      this.views.editor?.setContent(file.text ?? '');
-      this.views.editor?.focus();
+    if (file.path !== this.state.activeFilePath) {
+      this.loadDocument(file);
+      this.set({ activeFilePath: file.path });
     }
+
+    if (file.kind === 'text') this.focusEditor();
+  }
+
+  private loadDocument(file?: ProjectFile): void {
+    this.documentSelection++;
+    this.views.editor?.setContent(file?.text ?? '');
+  }
+
+  private focusEditor(line?: number): void {
+    const generation = this.generation;
+    const selection = this.documentSelection;
+    window.requestAnimationFrame(() => {
+      if (generation !== this.generation || selection !== this.documentSelection) return;
+      if (line === undefined) this.views.editor?.focus();
+      else this.views.editor?.jumpToLine(line);
+    });
   }
 
   jumpToLine(line: number): void {
     if (this.state.activeProject && this.state.activeFilePath !== this.state.activeProject.mainFile) {
       this.selectFile(this.state.activeProject.mainFile);
+      this.focusEditor(line);
+    } else {
+      this.views.editor?.jumpToLine(line);
     }
-    this.views.editor?.jumpToLine(line);
   }
 
   openLog(): void {
@@ -442,10 +599,7 @@ export class EditorStore {
     if (!file || file.kind !== 'text') return;
 
     const updated = withFile(proj, path, { text: content, size: fileByteLength(content) });
-    this.set({
-      projects: withProject(this.state.projects, updated),
-      activeProject: updated,
-    });
+    this.updateProject(updated);
     this.scheduleSave(updated.id);
   }
 
@@ -476,13 +630,9 @@ export class EditorStore {
       updatedAt: Date.now(),
     };
     const updated = withFiles(proj, [...proj.files, entry]);
-    await saveProject(updated);
-    this.set({
-      projects: withProject(this.state.projects, updated),
-      activeProject: updated,
-    });
-    this.selectFile(raw);
+    this.updateProject(updated, {}, entry);
     this.status(`Created ${raw}`, 'ok');
+    await this.flushProject(proj.id);
   }
 
   async renameFile(nextPath: string): Promise<void> {
@@ -512,13 +662,9 @@ export class EditorStore {
       updated.mainFile = next;
       updated.updatedAt = Date.now();
     }
-    await saveProject(updated);
-    this.set({
-      projects: withProject(this.state.projects, updated),
-      activeProject: updated,
-    });
-    this.selectFile(next);
+    this.updateProject(updated, {}, updated.files.find((f) => f.path === next));
     this.status(`Renamed ${oldPath} to ${next}`, 'ok');
+    await this.flushProject(proj.id);
   }
 
   async setMainFile(): Promise<void> {
@@ -530,79 +676,74 @@ export class EditorStore {
       this.status(err, 'error');
       return;
     }
+    if (proj.mainFile === path) return;
     const updated = { ...proj, mainFile: path, updatedAt: Date.now() };
-    await saveProject(updated);
-    this.set({
-      projects: withProject(this.state.projects, updated),
-      activeProject: updated,
-    });
+    this.updateProject(updated);
     this.status(`Set ${path} as main entry file`, 'ok');
+    await this.flushProject(proj.id);
   }
 
-  /**
-   * Deleting the main file with no remaining .tex file reproduces the old
-   * behaviour exactly: the removal is applied in memory, an error is shown
-   * and nothing is persisted.
-   */
   async deleteActiveFile(): Promise<void> {
     const proj = this.state.activeProject;
     const path = this.state.activeFilePath;
-    if (!proj || !path || proj.files.length <= 1) return;
+    if (!proj || !path) return;
 
-    let updated = withFiles(proj, proj.files.filter((f) => f.path !== path));
-    if (proj.mainFile === path) {
-      const fallbackTex = updated.files.find((f) => f.path.toLowerCase().endsWith('.tex'));
+    const remaining = proj.files.filter((f) => f.path !== path);
+    let mainFile = proj.mainFile;
+    if (proj.mainFile === path || path.toLowerCase().endsWith('.tex')) {
+      const fallbackTex = remaining.find((f) => f.path.toLowerCase().endsWith('.tex'));
       if (!fallbackTex) {
-        this.set({
-          projects: withProject(this.state.projects, updated),
-          activeProject: updated,
-        });
         this.status('Project must keep at least one .tex file.', 'error');
         return;
       }
-      updated = { ...updated, mainFile: fallbackTex.path };
+      if (proj.mainFile === path) mainFile = fallbackTex.path;
     }
-    await saveProject(updated);
-    this.set({
-      projects: withProject(this.state.projects, updated),
-      activeProject: updated,
-    });
-    this.selectFile(updated.mainFile);
+    this.updateProject({ ...withFiles(proj, remaining), mainFile }, {}, remaining.find((f) => f.path === mainFile));
     this.status(`Deleted ${path}`, 'ok');
+    await this.flushProject(proj.id);
   }
 
   async addUploadedFiles(fileList: FileList | File[]): Promise<void> {
     const proj = this.state.activeProject;
-    if (!proj) return;
+    if (!proj || this.deletions.has(proj.id)) return;
+    const generation = this.generation;
+    const selection = this.selectionVersion;
+    const stillSelected = () => this.selectionVersion === selection;
+    const report = (message: string) => {
+      if (stillSelected()) this.status(message, 'error');
+    };
+    const entries = new Map<string, ProjectFile>();
+    const paths = new Set(proj.files.map((file) => file.path));
 
-    const incoming = Array.from(fileList);
-    if (incoming.length === 0) return;
-
-    let files = [...proj.files];
-    let added = 0;
-    let lastAddedPath: string | null = null;
-
-    for (const file of incoming) {
+    for (const file of Array.from(fileList)) {
       const rawName = file.name.replace(/\\/g, '/').split('/').pop() ?? file.name;
       const relErr = validateRelativePath(rawName);
       if (relErr) {
-        this.status(`Skipped "${file.name}": ${relErr}`, 'error');
+        report(`Skipped "${file.name}": ${relErr}`);
         continue;
       }
       if (file.size > MAX_ASSET_BYTES) {
-        this.status(`Skipped "${rawName}": exceeds 5 MB limit`, 'error');
+        report(`Skipped "${rawName}": exceeds 5 MB limit`);
         continue;
       }
-
-      const existingIdx = files.findIndex((f) => f.path === rawName);
-      if (existingIdx === -1 && files.length >= MAX_FILES) {
-        this.status(`Cannot add "${rawName}": max ${MAX_FILES} files per project`, 'error');
+      if (!paths.has(rawName) && paths.size >= MAX_FILES) {
+        report(`Cannot add "${rawName}": max ${MAX_FILES} files per project`);
         break;
       }
 
-      const buf = new Uint8Array(await file.arrayBuffer());
+      let buf: Uint8Array;
+      try {
+        buf = new Uint8Array(await file.arrayBuffer());
+      } catch {
+        if (generation !== this.generation) return;
+        report(`Could not read "${rawName}".`);
+        continue;
+      }
+      if (generation !== this.generation || !this.canOpen(proj.id)) return;
       const now = Date.now();
-      const entry: ProjectFile = isTextFile(rawName)
+      paths.add(rawName);
+      entries.delete(rawName);
+      entries.set(rawName, isTextFile(rawName)
         ? {
             path: rawName,
             kind: 'text',
@@ -616,28 +757,48 @@ export class EditorStore {
             bytes: buf,
             size: buf.byteLength,
             updatedAt: now,
-          };
+          });
+    }
 
+    const current = this.state.projects.find((p) => p.id === proj.id);
+    if (!current || entries.size === 0) return;
+    const files = [...current.files];
+    let added = 0;
+    let lastAdded: ProjectFile | undefined;
+    for (const entry of entries.values()) {
+      const original = proj.files.find((f) => f.path === entry.path);
+      if (current.files.find((f) => f.path === entry.path) !== original) {
+        report(`Skipped "${entry.path}": it changed while the upload was being read.`);
+        continue;
+      }
+      const existingIdx = files.findIndex((f) => f.path === entry.path);
+      if (existingIdx === -1 && files.length >= MAX_FILES) {
+        report(`Cannot add "${entry.path}": max ${MAX_FILES} files per project`);
+        break;
+      }
       if (existingIdx >= 0) {
         files[existingIdx] = entry;
       } else {
         files.push(entry);
       }
       added++;
-      lastAddedPath = rawName;
+      lastAdded = entry;
     }
 
-    if (added > 0) {
-      const updated = withFiles(proj, files);
-      await saveProject(updated);
-      this.set({
-        projects: withProject(this.state.projects, updated),
-        activeProject: updated,
-      });
-      if (lastAddedPath) {
-        this.selectFile(lastAddedPath);
+    if (lastAdded) {
+      const updated = withFiles(current, files);
+      if (stillSelected()) {
+        this.updateProject(updated, {}, lastAdded);
+        this.status(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok');
+      } else {
+        if (this.state.activeProject?.id === current.id) {
+          const path = this.state.activeFilePath;
+          const replacement = files.find((f) => f.path === path);
+          if (replacement !== current.files.find((f) => f.path === path)) this.loadDocument(replacement);
+        }
+        this.updateProject(updated);
       }
-      this.status(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok');
+      await this.flushProject(proj.id);
     }
   }
 }

@@ -5,7 +5,6 @@ import {
   type CompileResult,
 } from '../api';
 import { CompileCooldown } from '../compileCooldown';
-import type { ProjectRecord } from '../storage';
 import { formatBytes, MAX_REQUEST_BYTES } from '../validation';
 import type { EditorStore } from './store';
 import { formatDuration } from './updates';
@@ -49,11 +48,15 @@ export class CompileController {
     this.cooldown.handleSaveShortcut(
       () => {
         const rem = this.cooldown.remainingSeconds();
-        void this.store.flushPendingSave().then(() => {
-          this.store.status(`Saved locally (retry compile in ${rem}s)`);
+        const { generation, selectionVersion } = this.store;
+        void this.store.flushPendingSave().then((saved) => {
+          if (saved && generation === this.store.generation && selectionVersion === this.store.selectionVersion) {
+            this.store.status(`Saved locally (retry compile in ${rem}s)`);
+          }
         });
       },
       () => {
+        void this.store.flushPendingSave();
         void this.trigger();
       },
     );
@@ -79,10 +82,12 @@ export class CompileController {
       return;
     }
 
+    const generation = store.generation;
     do {
       this.queued = false;
-      const generation = store.generation;
-      let project: ProjectRecord | null = store.state.activeProject;
+      const selection = store.selectionVersion;
+      const isCurrent = () => generation === store.generation && selection === store.selectionVersion;
+      const project = store.state.activeProject;
       if (!project) break;
 
       const total = project.files.reduce((sum, f) => sum + f.size, 0);
@@ -97,25 +102,18 @@ export class CompileController {
 
       try {
         await store.flushPendingSave();
-        if (generation !== store.generation) return;
-        // Re-read after the flush so the request carries the newest content,
-        // like the in-place object the previous implementation used.
-        const projectId: string = project.id;
-        const current: ProjectRecord =
-          store.state.projects.find((p) => p.id === projectId) ?? project;
+        if (!isCurrent()) continue;
+        const current = store.state.activeProject!;
 
         const res = await compileProject(current);
-        if (generation !== store.generation) return;
-        if (store.state.activeProject?.id !== current.id) {
-          continue;
-        }
+        if (!isCurrent()) continue;
 
         this.applyResult(res);
 
         if (res.pdfBase64) {
           const bytes = decodeBase64ToBytes(res.pdfBase64);
           await store.views.preview?.renderBytes(bytes, current.mainFile, store.state.hasCompiledOnce);
-          if (generation !== store.generation) return;
+          if (!isCurrent()) continue;
           store.set({ hasCompiledOnce: true });
         }
       } catch (err) {
@@ -131,6 +129,7 @@ export class CompileController {
             this.queued = false;
           }
           this.syncCooldownState();
+          if (!isCurrent()) continue;
           const displayRetrySec = enteredCooldown
             ? this.cooldown.remainingSeconds()
             : err.retryAfterSec;
@@ -142,7 +141,7 @@ export class CompileController {
           store.status(msg, 'error');
           store.views.errors?.showServerError(msg);
           store.set({ hasLog: true });
-        } else {
+        } else if (isCurrent()) {
           const msg = err instanceof Error ? err.message : String(err);
           store.status(`Compile request failed: ${msg}`, 'error');
           store.views.errors?.showServerError(msg);
@@ -154,7 +153,7 @@ export class CompileController {
           this.syncCooldownState();
         }
       }
-    } while (this.queued && !this.cooldown.isActive());
+    } while (generation === store.generation && this.queued && !this.cooldown.isActive());
   }
 
   private applyResult(res: CompileResult): void {

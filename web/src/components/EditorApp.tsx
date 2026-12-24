@@ -13,7 +13,15 @@ export function EditorApp() {
 
   useEffect(() => {
     void store.init();
-    return () => store.dispose();
+    window.addEventListener('pagehide', store.pageHide);
+    document.addEventListener('visibilitychange', store.pageHidden);
+    window.addEventListener('beforeunload', store.warnBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', store.pageHide);
+      document.removeEventListener('visibilitychange', store.pageHidden);
+      window.removeEventListener('beforeunload', store.warnBeforeUnload);
+      store.dispose();
+    };
   }, [store]);
 
   useEffect(() => {

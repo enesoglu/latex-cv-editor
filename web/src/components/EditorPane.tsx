@@ -48,7 +48,9 @@ export function EditorPane() {
     <section className="pane pane-editor" id="pane-editor">
       <div className="pane-header">
         <span id="active-file-label">{state.activeFilePath ?? 'Editor'}</span>
-        <span id="editor-hint">Saved locally in browser · Ctrl+S to compile</span>
+        <span id="editor-hint">
+          {state.saveError ? 'Unsaved changes · Ctrl+S to retry' : 'Saved locally in browser · Ctrl+S to compile'}
+        </span>
       </div>
       <div
         className={isBinary ? 'editor-host hidden' : 'editor-host'}
