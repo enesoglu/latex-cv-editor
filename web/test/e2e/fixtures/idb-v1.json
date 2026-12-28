@@ -1,0 +1,95 @@
+{
+  "_note": "IndexedDB snapshot written by the pre-React app (main.ts) via the UI: seeded template project + uploaded PNG + new file + rename, and a zip import. Regenerate only after a deliberate storage format change (E2E_WRITE_FIXTURE=1).",
+  "db": {
+    "name": "latex-cv-editor-db",
+    "version": 1,
+    "stores": {
+      "meta": {
+        "keyPath": null,
+        "autoIncrement": false,
+        "records": [
+          {
+            "key": "activeProjectId",
+            "value": "f6e3c400-ce4c-4b80-b984-cde8617a2e19"
+          }
+        ]
+      },
+      "projects": {
+        "keyPath": "id",
+        "autoIncrement": false,
+        "records": [
+          {
+            "key": "f21b09e8-d1c9-498e-abaf-4b235d9ea640",
+            "value": {
+              "engine": "pdflatex",
+              "files": [
+                {
+                  "kind": "text",
+                  "path": "main.tex",
+                  "size": 75,
+                  "text": "\\documentclass{article}\n\\begin{document}\nFixture project B.\n\\end{document}\n",
+                  "updatedAt": 1798114968336
+                },
+                {
+                  "bytes": {
+                    "$bytes": "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAJCAYAAAARml2dAAAAEklEQVR42mPgqpD7jw0zDBMJADc5V4uZXvkMAAAAAElFTkSuQmCC"
+                  },
+                  "kind": "binary",
+                  "path": "logo.png",
+                  "size": 75,
+                  "updatedAt": 1798114968336
+                }
+              ],
+              "id": "f21b09e8-d1c9-498e-abaf-4b235d9ea640",
+              "mainFile": "main.tex",
+              "name": "fixture-b",
+              "updatedAt": 1798114968336
+            }
+          },
+          {
+            "key": "f6e3c400-ce4c-4b80-b984-cde8617a2e19",
+            "value": {
+              "engine": "pdflatex",
+              "files": [
+                {
+                  "kind": "text",
+                  "path": "main.tex",
+                  "size": 183,
+                  "text": "\\documentclass[11pt,a4paper]{article}\n\\usepackage[margin=0.75in]{geometry}\n\\begin{document}\n\\section*{Alex Morgan}\nSenior Software Engineer --- alex.morgan@example.com\n\\end{document}\n",
+                  "updatedAt": 1798114968025
+                },
+                {
+                  "kind": "text",
+                  "path": "sections/experience.tex",
+                  "size": 53,
+                  "text": "\\section*{Experience}\nLead engineer at Example Corp.\n",
+                  "updatedAt": 1798114968025
+                },
+                {
+                  "bytes": {
+                    "$bytes": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR42mM4oaHxHx9mGBkKAOdkhcGWgnvEAAAAAElFTkSuQmCC"
+                  },
+                  "kind": "binary",
+                  "path": "photo.png",
+                  "size": 75,
+                  "updatedAt": 1798114968199
+                },
+                {
+                  "kind": "text",
+                  "path": "sections/hobbies.tex",
+                  "size": 23,
+                  "text": "% sections/hobbies.tex\n",
+                  "updatedAt": 1798114968255
+                }
+              ],
+              "id": "f6e3c400-ce4c-4b80-b984-cde8617a2e19",
+              "mainFile": "main.tex",
+              "name": "Fixture Project A",
+              "updatedAt": 1798114968319
+            }
+          }
+        ]
+      }
+    }
+  }
+}
