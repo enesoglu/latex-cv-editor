@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Runs on main go one at a time, so an older commit can never be deployed after a newer one.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'deploy-production' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -87,6 +92,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # cv-deploy refuses an image whose compose file is not the one installed on the server.
+      - name: Hash the production compose file
+        id: compose
+        run: echo "sha256=$(sha256sum compose.production.yml | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
       - name: Build and push worker image
         uses: docker/build-push-action@v7
         with:
@@ -105,8 +115,72 @@ jobs:
           context: .
           target: api
           push: true
+          build-args: VERSION=${{ github.sha }}
+          labels: com.enesoglu.cv.compose-sha256=${{ steps.compose.outputs.sha256 }}
           tags: |
             ghcr.io/enesoglu/latex-cv-editor-api:${{ github.sha }}
             ghcr.io/enesoglu/latex-cv-editor-api:latest
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {}
+    environment:
+      name: production
+      url: https://cv.enesoglu.com
+    steps:
+      - name: Check deployment secrets
+        id: guard
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then
+              echo '::warning::Deployment skipped: configure the production deployment secrets; see OPERATIONS.md.'
+              exit 0
+            fi
+          done
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      # One SSH connection, never retried: repeated failures would trigger fail2ban.
+      # The key can only run /usr/local/sbin/cv-deploy; the SHA is its whole input.
+      - name: Deploy this commit
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          # Secrets set from PowerShell may contain CRLF.
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > "$ssh_dir/known_hosts"
+          ssh -nT -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -o ConnectionAttempts=1 -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
+
+      - name: Check the public site
+        if: steps.guard.outputs.ready == 'true'
+        run: |
+          for _ in {1..6}; do
+            body=$(curl -fsS --connect-timeout 10 --max-time 30 https://cv.enesoglu.com/healthz) || body=
+            echo "$body"
+            if jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .version == $sha' <<<"$body" > /dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo '::error::https://cv.enesoglu.com/healthz is not reporting this commit as healthy.'
+          exit 1

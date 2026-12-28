@@ -15,6 +15,9 @@ import (
 
 const healthProbeTex = `\documentclass{article}\begin{document}ok\end{document}`
 
+// Version is the commit SHA of a published image, set with -ldflags at build time.
+var Version string
+
 type healthCache struct {
 	mu        sync.Mutex
 	expiresAt time.Time
@@ -49,6 +52,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	}
 
 	code, resp := s.probeWorkerHealth(r.Context())
+	resp.Version = Version
 	s.health.code = code
 	s.health.resp = resp
 	s.health.expiresAt = now.Add(s.cfg.HealthzCacheTTL)

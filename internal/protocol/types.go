@@ -57,6 +57,8 @@ type CompileResponse struct {
 type HealthResponse struct {
 	Status string            `json:"status"`
 	Checks map[string]string `json:"checks"`
+	// Version is the deployed commit SHA; only the api /healthz reports it.
+	Version string `json:"version,omitempty"`
 }
 
 // ProjectFile represents one validated project file in memory.

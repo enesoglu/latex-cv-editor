@@ -82,6 +82,9 @@ func TestLivezAndCachedHealthzAndSecurityHeaders(t *testing.T) {
 	}))
 	defer workerMock.Close()
 
+	Version = "test-version"
+	defer func() { Version = "" }()
+
 	srv, err := NewServer(testConfig(workerMock.URL), nil)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -113,6 +116,9 @@ func TestLivezAndCachedHealthzAndSecurityHeaders(t *testing.T) {
 		srv.Handler().ServeHTTP(hRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 		if hRec.Code != http.StatusOK {
 			t.Fatalf("/healthz #%d status = %d, body = %s", i, hRec.Code, hRec.Body.String())
+		}
+		if !strings.Contains(hRec.Body.String(), `"version":"test-version"`) {
+			t.Fatalf("/healthz #%d does not report the version: %s", i, hRec.Body.String())
 		}
 	}
 	if got := compileCalls.Load(); got != 1 {
