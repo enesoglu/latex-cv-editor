@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import {
   dbActiveId,
   dbMainText,
@@ -12,7 +13,7 @@ import {
   status,
   waitForDb,
 } from './helpers.mjs';
-import { pngBytes } from './fixtures.mjs';
+import { buildPdf, pngBytes, TEMPLATES } from './fixtures.mjs';
 
 test('follows the device until a theme choice and remembers the choice on reload', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
@@ -625,3 +626,239 @@ test('template cards name their engine in quiet text and phone menu shows zoom l
   await page.locator('#project-menu-trigger').click();
   await expect(page.locator('#phone-zoom-label')).toHaveText('Fit');
 });
+
+test('accepts the first PDF when zoom changes during rendering', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      if (type === '2d' && !window.zoomedDuringRender && document.querySelector('#pdf-zoom-in')) {
+        const scroll = document.querySelector('#pdf-scroll');
+        const padding = parseFloat(getComputedStyle(scroll).paddingInlineStart);
+        const fitScale = (scroll.clientWidth - 2 * padding) / 595;
+        window.zoomedDuringRender = `${Math.round((fitScale + 0.2) * 100)}%`;
+        document.querySelector('#pdf-zoom-in').click();
+      }
+      return getContext.call(this, type, ...args);
+    };
+  });
+
+  await openApp(page, { compile: () => ({ json: okCompileResult({ pages: 2 }) }) });
+  const zoom = await page.evaluate(() => window.zoomedDuringRender);
+  expect(zoom).toMatch(/^\d+%$/);
+  await expect(page.locator('#pdf-pages canvas')).toHaveCount(2);
+  await expect(page.locator('#pdf-zoom-label')).toHaveText(zoom);
+  await expect(page.locator('#pdf-download-btn')).toBeEnabled();
+  await expect(page.locator('#compile-meta')).toContainText('2 pages');
+  await expect(page.locator('#page-warning')).toBeVisible();
+});
+
+test('accepts a replacement PDF when fit width changes during rendering', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Observer = window.ResizeObserver;
+    window.ResizeObserver = class extends Observer {
+      constructor(callback) {
+        super(callback);
+        this.notify = () => callback([]);
+      }
+      observe(el, ...args) {
+        if (el.id === 'pdf-scroll') window.notifyPdfResize = this.notify;
+        else super.observe(el, ...args);
+      }
+    };
+  });
+  await openApp(page, {
+    compile: ({ index }) => ({ json: okCompileResult({ pages: index === 0 ? 1 : 2 }) }),
+  });
+
+  await page.evaluate(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (...args) {
+      HTMLCanvasElement.prototype.getContext = getContext;
+      document.querySelector('#pdf-scroll').style.width = '280px';
+      // Deliver the fit-width resize debounce before the in-flight render completes.
+      const setTimeout = window.setTimeout;
+      window.setTimeout = (fn, delay, ...args) => {
+        if (delay !== 120) return setTimeout(fn, delay, ...args);
+        fn();
+        return 0;
+      };
+      try {
+        window.notifyPdfResize();
+      } finally {
+        window.setTimeout = setTimeout;
+      }
+      return getContext.apply(this, args);
+    };
+  });
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await expect(page.locator('#pdf-pages canvas')).toHaveCount(2);
+  await expect.poll(async () => (await page.locator('.pdf-page-wrap').first().boundingBox()).width)
+    .toBeLessThan(280);
+  await expect(page.locator('#compile-meta')).toContainText('2 pages');
+  await expect(page.locator('#page-warning')).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#pdf-download-btn').click(),
+  ]);
+  expect(await readFile(await download.path())).toEqual(buildPdf(2));
+});
+
+test('keeps the last PDF, download bytes and details when a replacement cannot render', async ({ page }) => {
+  await openApp(page, {
+    compile: ({ index }) => ({
+      json: index === 0 ? okCompileResult({ pages: 2 }) : {
+        ...okCompileResult(),
+        pdfBase64: Buffer.from('Invalid PDF data').toString('base64'),
+      },
+    }),
+  });
+
+  const details = await page.locator('#compile-meta').textContent();
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await expect(status(page)).toContainText('Failed to render PDF');
+  await expect(page.locator('#pdf-pages canvas')).toHaveCount(2);
+  await expect(page.locator('#compile-meta')).toHaveText(details);
+  await expect(page.locator('#page-warning')).toBeVisible();
+  const sheet = page.locator('.pdf-page-wrap').first();
+  const width = (await sheet.boundingBox()).width;
+  await page.locator('#pdf-zoom-in').click();
+  await expect.poll(async () => (await sheet.boundingBox()).width).toBeGreaterThan(width);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#pdf-download-btn').click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('main.pdf');
+  expect(await readFile(await download.path())).toEqual(buildPdf(2));
+});
+
+test('Ctrl+S announces a successful save retry once and expires its confirmation', async ({ page }) => {
+  let finishCompile;
+  const hold = new Promise((resolve) => { finishCompile = resolve; });
+  const api = await openApp(page, { compile: ({ index }) => index === 1 ? { hold } : {} });
+  await failProjectSaves(page);
+  await page.keyboard.insertText('% retry with Ctrl+S');
+  await expect(page.locator('#save-warning')).toBeVisible();
+
+  await page.clock.install();
+  await observeLiveAdditions(page);
+  await page.evaluate(() => window.restorePut());
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#save-warning')).toBeHidden();
+  await expect(page.locator('.bar-status .bar-notice')).toHaveText('Saved locally');
+  await expect.poll(() => liveAdditions(page)).toContain('Saved locally');
+  await waitForDb(page, (db) => dbMainText(db).includes('% retry with Ctrl+S'));
+  await expect.poll(() => api.requests.length).toBe(2);
+  finishCompile();
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await page.clock.runFor(4100);
+  await expect(page.locator('.bar-status .bar-notice')).toHaveCount(0);
+  expect((await liveAdditions(page)).filter((text) => text === 'Saved locally')).toHaveLength(1);
+});
+
+test('shows and announces a failed copy alongside a save error and clears the old copy confirmation', async ({ page }) => {
+  await openApp(page);
+  await failProjectSaves(page);
+  await page.keyboard.insertText('% unsaved before copy');
+  await expect(page.locator('#save-warning')).toBeVisible();
+  await page.setInputFiles('#asset-upload-input', [
+    { name: 'portrait.png', mimeType: 'image/png', buffer: pngBytes(4, 4) },
+    { name: 'photo.png', mimeType: 'image/png', buffer: pngBytes(4, 4) },
+  ]);
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.resolve() },
+    });
+  });
+  const copy = page.getByRole('button', { name: 'Copy LaTeX snippet' });
+  await copy.click();
+  await expect(page.locator('.bar-status .bar-notice')).toHaveText('Copied snippet for photo.png');
+  await fileItem(page, 'portrait.png').click();
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'));
+  });
+  await copy.click();
+  await expect(page.locator('.bar-status')).toContainText('Could not copy snippet for portrait.png');
+  await expect(page.locator('.bar-status')).not.toContainText('Copied snippet');
+  await expect(page.locator('#save-warning')).toBeVisible();
+  await expect(status(page)).toContainText('Could not copy snippet for portrait.png');
+  await expect(status(page)).toContainText('Synthetic write failure');
+  await expect(status(page)).not.toContainText('Copied snippet');
+});
+
+test('announces a skipped file last in a mixed upload and announces the confirmation only once if saving fails', async ({ page }) => {
+  await openApp(page);
+  await observeLiveAdditions(page);
+
+  await page.setInputFiles('#asset-upload-input', [
+    { name: 'extra.tex', mimeType: 'text/x-tex', buffer: Buffer.from('% extra\n') },
+    { name: 'bad.xyz', mimeType: 'text/plain', buffer: Buffer.from('bad') },
+  ]);
+  const bar = page.locator('.bar-status');
+  await expect(bar).toContainText('Added 1 file to project');
+  await expect(bar).toContainText('Skipped "bad.xyz"');
+  await expect(status(page)).toContainText('Skipped "bad.xyz"');
+  await expect.poll(async () => (await liveAdditions(page))
+    .filter((text) => text.includes('Added 1 file to project'))).toEqual(['Added 1 file to project']);
+
+  await waitForDb(page, (db) => db.stores.projects.records[0].value.files.some((file) => file.path === 'extra.tex'));
+  await failProjectSaves(page);
+  await page.keyboard.insertText('% fail while the upload confirmation is visible');
+  await expect(page.locator('#save-warning')).toBeVisible();
+  await expect(bar).toContainText('Added 1 file to project');
+  await expect(status(page)).toContainText('Synthetic write failure');
+  await expect.poll(async () => (await liveAdditions(page))
+    .filter((text) => text.includes('Added 1 file to project'))).toEqual(['Added 1 file to project']);
+});
+
+test('sends near-limit projects to the server and reports its size rejection', async ({ page }) => {
+  const api = await openApp(page, {
+    compile: ({ index }) => index === 2 ? { status: 413, error: 'Request too large' } : {},
+  });
+  const max = 10 * 1024 * 1024;
+  const existingBytes = TEMPLATES[0].files.reduce((total, file) => total + Buffer.byteLength(file.content), 0);
+  const first = 5 * 1024 * 1024;
+  await page.setInputFiles('#asset-upload-input', [
+    { name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(first) },
+    { name: 'b.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(max - first - existingBytes - 900) },
+  ]);
+  await expect(page.locator('.bar-status')).toContainText('Added 2 files to project');
+  await expect(page.locator('#file-limits')).toContainText('Over size limit (includes request overhead)');
+  await page.locator('#recompile-btn').click();
+  await expect.poll(() => api.requests.length).toBe(2);
+  expect(Buffer.byteLength(api.requests[1].body)).toBeLessThanOrEqual(max);
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  await page.locator('#recompile-btn').click();
+  await expect(status(page)).toHaveText('Request too large');
+  expect(api.requests).toHaveLength(3);
+});
+
+function failProjectSaves(page) {
+  return page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    window.restorePut = () => { IDBObjectStore.prototype.put = put; };
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'projects') throw new DOMException('Synthetic write failure', 'QuotaExceededError');
+      return put.apply(this, args);
+    };
+  });
+}
+
+function observeLiveAdditions(page) {
+  return page.evaluate(() => {
+    const status = document.getElementById('status-msg');
+    window.liveAdditions = [];
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) window.liveAdditions.push(node.textContent);
+      }
+    }).observe(status, { childList: true, subtree: true });
+  });
+}
+
+function liveAdditions(page) {
+  return page.evaluate(() => window.liveAdditions);
+}

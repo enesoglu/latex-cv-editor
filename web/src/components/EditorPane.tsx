@@ -65,7 +65,7 @@ export function EditorPane() {
       </div>
       <div id="error-panel" ref={errorPanelRef}></div>
       {logDetails && createPortal(
-        <span id="compile-meta">{state.compileMetaText}</span>,
+        <span id="compile-meta">{state.shownPdf?.details ?? state.compileProblem?.details}</span>,
         logDetails,
       )}
     </section>

@@ -5,8 +5,7 @@ import {
   type CompileResult,
 } from '../api';
 import { CompileCooldown } from '../compileCooldown';
-import { estimateCompileRequestBytes, formatBytes, MAX_REQUEST_BYTES } from '../validation';
-import type { EditorStore } from './store';
+import type { EditorStore, StatusKind } from './store';
 import { formatDuration } from './updates';
 
 /**
@@ -44,19 +43,20 @@ export class CompileController {
 
   /** Ctrl+S: save-only during a cooldown, otherwise save + compile. */
   saveShortcut(): void {
-    if (!this.store.state.activeProject) return;
+    const store = this.store;
+    if (!store.state.activeProject) return;
+    const { generation, selectionVersion } = store;
+    const save = (confirmation?: string, kind?: StatusKind) => {
+      void store.flushPendingSave(true).then((saved) => {
+        if (confirmation && saved && generation === store.generation && selectionVersion === store.selectionVersion) {
+          store.confirm(confirmation, kind);
+        }
+      });
+    };
     this.cooldown.handleSaveShortcut(
+      () => save(`Saved locally (retry compile in ${this.cooldown.remainingSeconds()}s)`, 'neutral'),
       () => {
-        const rem = this.cooldown.remainingSeconds();
-        const { generation, selectionVersion } = this.store;
-        void this.store.flushPendingSave(true).then((saved) => {
-          if (saved && generation === this.store.generation && selectionVersion === this.store.selectionVersion) {
-            this.store.confirm(`Saved locally (retry compile in ${rem}s)`, 'neutral');
-          }
-        });
-      },
-      () => {
-        void this.store.flushPendingSave(true);
+        save(store.state.saveError ? 'Saved locally' : undefined);
         void this.trigger();
       },
     );
@@ -90,14 +90,6 @@ export class CompileController {
       const project = store.state.activeProject;
       if (!project) break;
 
-      const total = estimateCompileRequestBytes(project.files, project.engine, project.mainFile);
-      if (total > MAX_REQUEST_BYTES) {
-        const message = `Project size (${formatBytes(total)}) exceeds 10 MB limit`;
-        store.set({ compileProblem: message });
-        store.status(message, 'error', true);
-        break;
-      }
-
       store.set({ compiling: true });
       store.views.errors?.beginCompile();
       this.syncCooldownState();
@@ -113,20 +105,22 @@ export class CompileController {
 
         this.applyResult(res);
 
-        if (res.pdfBase64) {
-          const bytes = decodeBase64ToBytes(res.pdfBase64);
-          const rendered = store.views.preview
-            ? await store.views.preview.renderBytes(bytes, current.mainFile, store.state.hasCompiledOnce)
-            : true;
-          if (!isCurrent()) continue;
-          if (rendered) {
-            store.set({
-              hasCompiledOnce: true,
-              compileMetaText: this.formatCompileMeta(res),
+        if (res.pdfBase64 && store.views.preview) {
+          try {
+            const shownPdf = {
+              bytes: decodeBase64ToBytes(res.pdfBase64),
+              filename: current.mainFile.replace(/\.tex$/i, '') + '.pdf',
+              details: this.formatCompileMeta(res),
               pageWarning: res.pages > 1,
+            };
+            await store.views.preview.renderBytes(shownPdf.bytes, Boolean(store.state.shownPdf), () => {
+              if (isCurrent()) store.set({ shownPdf });
             });
-          } else {
-            store.set({ pageWarning: false });
+          } catch (err) {
+            if (isCurrent()) {
+              const message = `Failed to render PDF: ${err instanceof Error ? err.message : String(err)}`;
+              this.reportError(message);
+            }
           }
         }
       } catch (err) {
@@ -151,14 +145,10 @@ export class CompileController {
               ? ` (retry in ${displayRetrySec}s)`
               : '';
           const msg = `${err.message}${retryHint}`;
-          store.status(msg, 'error', true);
-          store.views.errors?.showServerError(msg);
-          store.set({ hasLog: true, compileProblem: err.message });
+          this.reportError(msg, err.message);
         } else if (isCurrent()) {
           const msg = err instanceof Error ? err.message : String(err);
-          store.status(`Compile request failed: ${msg}`, 'error', true);
-          store.views.errors?.showServerError(msg);
-          store.set({ hasLog: true, compileProblem: msg });
+          this.reportError(`Compile request failed: ${msg}`, msg, msg);
         }
       } finally {
         if (generation === store.generation) {
@@ -177,14 +167,20 @@ export class CompileController {
     return `${res.engine} · ${now} (${dur}) · ${pagesText}${rssText}`;
   }
 
+  private reportError(status: string, problem = status, log = status): void {
+    this.store.status(status, 'error', true);
+    this.store.views.errors?.showServerError(log);
+    this.store.set({ hasLog: true, compileProblem: { message: problem } });
+  }
+
   private applyResult(res: CompileResult): void {
     const store = this.store;
 
     store.set({
-      compileProblem: res.ok ? '' : res.errors.length === 1 ? '1 error' : res.errors.length ? `${res.errors.length} errors` : 'Compile failed',
-      ...(!store.state.hasCompiledOnce && !res.pdfBase64
-        ? { compileMetaText: this.formatCompileMeta(res), pageWarning: false }
-        : {}),
+      compileProblem: res.ok ? null : {
+        message: res.errors.length ? `${res.errors.length} error${res.errors.length === 1 ? '' : 's'}` : 'Compile failed',
+        details: this.formatCompileMeta(res),
+      },
     });
 
     if (res.ok) {
@@ -198,7 +194,7 @@ export class CompileController {
       );
     }
 
-    store.views.errors?.updateFromCompile(res, store.state.hasCompiledOnce);
+    store.views.errors?.updateFromCompile(res, Boolean(store.state.shownPdf));
     store.set({ hasLog: store.views.errors?.hasLog() ?? false });
   }
 }

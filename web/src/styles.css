@@ -363,9 +363,10 @@ summary::-webkit-details-marker { display: none; }
     align-items: center;
     background: var(--paper);
   }
-  .app-shell[data-save-error='true']:not([data-view='Code']) .bar-status:not([data-notice='true']):not([data-retrying='true']) { display: none; }
+  .app-shell[data-save-error='true']:not([data-view='Code']) .bar-status:not([data-notice='true']):not([data-retrying='true']):not(:has(.bar-problem)) { display: none; }
   .app-shell[data-save-error='true'][data-view='Code'] .save-warning,
   .app-shell[data-save-error='true']:has(.bar-status[data-notice='true']) .save-warning,
+  .app-shell[data-save-error='true']:has(.bar-problem) .save-warning,
   .app-shell[data-save-error='true']:has(.bar-status[data-retrying='true']) .save-warning { margin-top: 28px; }
   .topbar #recompile-btn, .topbar #pdf-download-btn {
     position: fixed;

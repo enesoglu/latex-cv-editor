@@ -27,7 +27,7 @@ export function PreviewPane() {
   return (
     <section className="pane pane-preview" id="pane-preview" ref={paneRef}>
       {warningSlot && createPortal(
-        <p className="page-warning" id="page-warning" hidden={!state.pageWarning}>
+        <p className="page-warning" id="page-warning" hidden={!state.shownPdf?.pageWarning}>
           <span aria-hidden="true">⚠ </span>CV is more than one page
         </p>,
         warningSlot,
