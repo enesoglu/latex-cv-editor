@@ -8,6 +8,14 @@ import { CompileCooldown } from '../compileCooldown';
 import type { EditorStore, StatusKind } from './store';
 import { formatDuration } from './updates';
 
+/** The server's exit reasons that a person can act on, in words. */
+const LIMIT_REASONS: Record<string, string | undefined> = {
+  wall_timeout: 'took too long',
+  cpu_limit: 'took too long',
+  as_limit: 'ran out of memory',
+  fsize_exceeded: 'output too large',
+};
+
 /**
  * Drives the compile pipeline: queueing while a compile is running,
  * Retry-After cooldowns, status/meta updates and PDF rendering. State that
@@ -112,6 +120,7 @@ export class CompileController {
               filename: current.mainFile.replace(/\.tex$/i, '') + '.pdf',
               details: this.formatCompileMeta(res),
               pageWarning: res.pages > 1,
+              source: current,
             };
             await store.views.preview.renderBytes(shownPdf.bytes, Boolean(store.state.shownPdf), () => {
               if (isCurrent()) store.set({ shownPdf });
@@ -162,9 +171,9 @@ export class CompileController {
   private formatCompileMeta(res: CompileResult): string {
     const now = new Date().toLocaleTimeString();
     const dur = formatDuration(res.durationMs);
-    const pagesText = res.pages === 1 ? '1 page' : `${res.pages} pages`;
+    const pagesText = res.pages === 0 ? '' : res.pages === 1 ? ' · 1 page' : ` · ${res.pages} pages`;
     const rssText = res.peakRssKb > 0 ? ` · ${Math.round(res.peakRssKb / 1024)} MB RSS` : '';
-    return `${res.engine} · ${now} (${dur}) · ${pagesText}${rssText}`;
+    return `${res.engine} · ${now} (${dur})${pagesText}${rssText}`;
   }
 
   private reportError(status: string, problem = status, log = status): void {
@@ -187,8 +196,9 @@ export class CompileController {
       store.status(`Compiled ${store.state.activeProject?.mainFile ?? 'CV'} successfully`, 'ok');
     } else {
       const errCount = res.errors.length;
+      const limit = LIMIT_REASONS[res.exitReason];
       store.status(
-        `Compile failed (${res.exitReason}) — ${errCount} error${errCount === 1 ? '' : 's'}`,
+        `Compile failed${limit ? ` (${limit})` : ''}, ${errCount} error${errCount === 1 ? '' : 's'}`,
         'error',
         true,
       );

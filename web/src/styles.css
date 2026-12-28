@@ -389,7 +389,8 @@ summary::-webkit-details-marker { display: none; }
   #active-file-label { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file-item { min-height: 44px; }
   .pdf-scroll { padding: 23px 20px 8px; }
-  .page-warning { padding: 16px 20px 0; }
+  .pdf-warning-slot:has(.page-warning:not([hidden])) { padding-top: 24px; }
+  .page-warning { padding: 4px 20px 0; }
   .pdf-meta { position: static; margin-top: 20px; font-size: 16px; }
   .pdf-header { display: none; }
   .error-panel { padding-inline: 20px; }
@@ -402,3 +403,13 @@ summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-new(root) { animation: none; }
 }
+
+.privacy-page { max-width: 1440px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 72px) 72px; }
+.privacy-page header { display: flex; align-items: center; justify-content: space-between; height: 77px; }
+.privacy-home { display: grid; place-items: center start; min-width: 44px; min-height: 44px; }
+.privacy-page .home-link { display: inline-flex; align-items: center; min-height: 44px; margin: 0; }
+.privacy-page h1 { font-size: clamp(52px, 6.12vw, 88px); line-height: 1; letter-spacing: -.03em; font-weight: 800; margin: 48px 0; }
+.privacy-page h2 { font-size: 24px; letter-spacing: -.02em; font-weight: 800; margin: 36px 0 8px; }
+.privacy-page p { max-width: 62ch; margin: 0; font-size: 17px; line-height: 1.55; }
+.privacy-page code { font-family: var(--font-mono); font-size: .9em; }
+.privacy-back { display: inline-flex; align-items: center; min-height: 44px; margin-top: 28px; font-weight: 700; }

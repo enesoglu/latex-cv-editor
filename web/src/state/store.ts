@@ -35,6 +35,8 @@ interface ShownPdf {
   filename: string;
   details: string;
   pageWarning: boolean;
+  /** The project as it was compiled. */
+  source: ProjectRecord;
 }
 
 export interface EditorState {

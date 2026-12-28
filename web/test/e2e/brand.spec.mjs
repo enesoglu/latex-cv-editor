@@ -273,12 +273,12 @@ test('shows multi-page CV warning without opening the log, keeps it on failed re
   await expect(page.locator('#page-warning')).toContainText('⚠');
   await expect(page.locator('#page-warning')).toContainText('CV is more than one page');
   await expect(page.locator('#compile-meta')).toContainText('2 pages');
-  const twoPageMeta = await page.locator('#compile-meta').textContent();
 
   await page.locator('#recompile-btn').click();
   await expect(page.locator('#recompile-btn')).toBeEnabled();
   await expect(page.locator('#page-warning')).toBeVisible();
-  await expect(page.locator('#compile-meta')).toHaveText(twoPageMeta);
+  // The failed run's own details, not the ones of the PDF that is still shown.
+  await expect(page.locator('#compile-meta')).toHaveText(/\(2\.3s\) · 20 MB RSS$/);
 
   await page.locator('#recompile-btn').click();
   await expect(page.locator('#recompile-btn')).toBeEnabled();
@@ -704,7 +704,7 @@ test('accepts a replacement PDF when fit width changes during rendering', async 
   expect(await readFile(await download.path())).toEqual(buildPdf(2));
 });
 
-test('keeps the last PDF, download bytes and details when a replacement cannot render', async ({ page }) => {
+test('keeps the last PDF and its download bytes when a replacement cannot render', async ({ page }) => {
   await openApp(page, {
     compile: ({ index }) => ({
       json: index === 0 ? okCompileResult({ pages: 2 }) : {
@@ -714,12 +714,11 @@ test('keeps the last PDF, download bytes and details when a replacement cannot r
     }),
   });
 
-  const details = await page.locator('#compile-meta').textContent();
   await page.locator('#recompile-btn').click();
   await expect(page.locator('#recompile-btn')).toBeEnabled();
   await expect(status(page)).toContainText('Failed to render PDF');
   await expect(page.locator('#pdf-pages canvas')).toHaveCount(2);
-  await expect(page.locator('#compile-meta')).toHaveText(details);
+  await expect(page.locator('#compile-meta')).toHaveText('');
   await expect(page.locator('#page-warning')).toBeVisible();
   const sheet = page.locator('.pdf-page-wrap').first();
   const width = (await sheet.boundingBox()).width;
@@ -834,6 +833,69 @@ test('sends near-limit projects to the server and reports its size rejection', a
   await page.locator('#recompile-btn').click();
   await expect(status(page)).toHaveText('Request too large');
   expect(api.requests).toHaveLength(3);
+});
+
+test('the empty preview says what is going on', async ({ page }) => {
+  let finishCompile;
+  const hold = new Promise((resolve) => { finishCompile = resolve; });
+  await openApp(page, {
+    settle: false,
+    compile: ({ index }) => index === 0 ? { hold, then: { json: failedCompileResult() } } : {},
+  });
+  const message = page.locator('#pdf-message');
+  await expect(message).toHaveText('Compiling your CV...');
+  finishCompile();
+  await expect(message).toHaveText('Your CV has an error, so there is no PDF yet. Fix it and click Recompile.');
+  await expect(status(page)).toHaveText('Compile failed, 2 errors');
+  await page.locator('#recompile-btn').click();
+  await expect(page.locator('#pdf-pages canvas')).toHaveCount(1);
+  await expect(message).toBeHidden();
+});
+
+test('says when the PDF is older than the source', async ({ page }) => {
+  await openApp(page, {
+    compile: ({ index }) => ({ json: index === 1 ? failedCompileResult() : okCompileResult() }),
+  });
+  const outdated = page.locator('#pdf-outdated');
+  await expect(outdated).toBeHidden();
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('% newer');
+  await expect(outdated).toBeVisible();
+  await page.locator('#recompile-btn').click();
+  await expect(status(page)).toHaveText('Compile failed, 2 errors');
+  await expect(outdated).toBeVisible();
+  await page.locator('#recompile-btn').click();
+  await expect(outdated).toBeHidden();
+});
+
+test('a new CV opens at the top', async ({ page }) => {
+  const long = Array.from({ length: 200 }, (_, i) => `% template line ${i}`).join('\n');
+  const [first, ...rest] = TEMPLATES;
+  await openApp(page, {
+    templates: [{ ...first, files: first.files.map((file) => ({ ...file, content: `${file.content}\n${long}` })) }, ...rest],
+  });
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('% old cv\n');
+  await page.keyboard.press('Control+End');
+  const scrollTop = () => page.locator('.cm-scroller').evaluate((el) => el.scrollTop);
+  await expect.poll(scrollTop).toBeGreaterThan(500);
+  await page.locator('#project-menu-trigger').click();
+  await page.locator('#new-project-btn').click();
+  await page.locator('#template-modal button[type="submit"]').first().click();
+  await expect(page.locator('.cm-content')).not.toContainText('% old cv');
+  await expect(page.locator('#recompile-btn')).toBeEnabled();
+  expect(await scrollTop()).toBe(0);
+});
+
+test('the privacy page follows the chosen theme and leads back to the editor', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/privacy.html');
+  const paper = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(await paper()).toBe('rgb(14, 14, 14)');
+  await page.evaluate(() => localStorage.setItem('latex-cv-editor:theme', 'light'));
+  await page.reload();
+  expect(await paper()).toBe('rgb(255, 255, 255)');
+  await expect(page.getByRole('link', { name: 'Back to the editor', exact: true })).toHaveAttribute('href', '/');
 });
 
 function failProjectSaves(page) {

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-app="cv">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy, cv.enesoglu.com</title>
+    <script src="/theme.js"></script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" sizes="any" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <main class="privacy-page">
+      <header>
+        <a class="privacy-home" href="/" aria-label="cv, back to the editor"><span class="cv-mark"></span></a>
+        <a class="home-link" href="https://enesoglu.com">enesoglu</a>
+      </header>
+      <h1>Privacy</h1>
+
+      <h2>Your files stay in your browser</h2>
+      <p>Your CVs, <code>.tex</code> files and images are stored in your browser&apos;s <strong>IndexedDB</strong>. There is no account and no database on the server.</p>
+
+      <h2>What happens when you compile</h2>
+      <p>When you press <strong>Recompile</strong> or <code>Ctrl+S</code>, your project files are sent to the server. They are written to a temporary folder in memory, compiled in an isolated container with no internet access, and deleted as soon as the job ends or times out. The PDF comes back to your browser.</p>
+
+      <h2>What the server logs</h2>
+      <p>Logs hold the job ID, LaTeX engine, duration, exit status, and byte and page counts. They do <strong>not</strong> hold <code>.tex</code> contents, file names or raw IP addresses. The addresses used for rate limiting are kept in memory as a salted hash.</p>
+
+      <p><a class="privacy-back" href="/">Back to the editor</a></p>
+    </main>
+  </body>
+</html>

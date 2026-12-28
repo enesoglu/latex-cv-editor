@@ -42,6 +42,7 @@ export class PdfPreview {
   private displayed: PreviewDocument | null = null;
   private pending: PendingDocument | null = null;
   private renderSeq = 0;
+  private emptyMessage = '';
   private resizeTimer: number | null = null;
   private resizeObserver: ResizeObserver;
 
@@ -68,7 +69,7 @@ export class PdfPreview {
       </div>
       <div class="pdf-warning-slot"></div>
       <div class="pdf-scroll" id="pdf-scroll">
-        <div class="preview-placeholder" id="pdf-message">Press Ctrl+S or click Recompile to generate a PDF.</div>
+        <div class="preview-placeholder" id="pdf-message"></div>
         <div class="pdf-pages" id="pdf-pages"></div>
         <div class="pdf-meta" id="preview-meta">Ready</div>
       </div>
@@ -160,10 +161,16 @@ export class PdfPreview {
   zoomIn(): void { this.stepZoom(ZOOM_STEP); }
   fit(): void { this.setZoom('fit'); }
 
-  clear(message = 'Press Ctrl+S or click Recompile to generate a PDF.'): void {
+  /** Text for the pane while it has no PDF. */
+  setEmptyMessage(message: string): void {
+    this.emptyMessage = message;
+    if (!this.displayed && !this.pending) this.showMessage(message);
+  }
+
+  clear(): void {
     this.disposeDocuments();
     this.pagesEl.replaceChildren();
-    this.showMessage(message);
+    this.showMessage(this.emptyMessage);
     this.metaEl.textContent = 'Ready';
   }
 

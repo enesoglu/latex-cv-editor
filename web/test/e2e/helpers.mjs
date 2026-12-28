@@ -34,7 +34,7 @@ export function failedCompileResult() {
     pages: 0,
     passes: 1,
     peakRssKb: 20480,
-    exitReason: 'timeout',
+    exitReason: 'compile_error',
     errors: [
       { line: 4, message: 'Undefined control sequence.' },
       { line: 0, message: 'Emergency stop.' },
