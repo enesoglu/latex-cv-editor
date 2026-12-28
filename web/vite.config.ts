@@ -23,14 +23,13 @@ export default defineConfig({
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
       },
-      '/privacy': {
-        target: 'http://127.0.0.1:8080',
-        changeOrigin: true,
-      },
     },
   },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      input: [resolve(rootDir, 'index.html'), resolve(rootDir, 'privacy.html')],
+    },
   },
 });

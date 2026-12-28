@@ -94,6 +94,8 @@ export class LatexEditor {
 
   setContent(text: string): void {
     this.view.setState(EditorState.create({ doc: text, extensions: this.extensions }));
+    // The scroller keeps the position of the previous document otherwise.
+    this.view.scrollDOM.scrollTop = 0;
   }
 
   jumpToLine(line: number): void {
