@@ -30,6 +30,15 @@ import { FALLBACK_TEMPLATE, fileByteLength, projectFromTemplate, withFile, withF
 
 export type StatusKind = 'neutral' | 'ok' | 'error';
 
+interface ShownPdf {
+  bytes: Uint8Array;
+  filename: string;
+  details: string;
+  pageWarning: boolean;
+  /** The project as it was compiled. */
+  source: ProjectRecord;
+}
+
 export interface EditorState {
   ready: boolean;
   templates: TemplateInfo[];
@@ -37,21 +46,20 @@ export interface EditorState {
   activeProject: ProjectRecord | null;
   activeFilePath: string | null;
   compiling: boolean;
-  hasCompiledOnce: boolean;
+  shownPdf: ShownPdf | null;
   statusText: string;
   statusKind: StatusKind;
   saveError: string;
   saving: boolean;
-  compileProblem: string;
+  compileProblem: { message: string; details?: string } | null;
   /** The status line speaks about the last compile, which `compileProblem` already sums up. */
   statusFromCompile: boolean;
-  compileMetaText: string;
-  pageWarning: boolean;
   hasLog: boolean;
   templateModalOpen: boolean;
   cooldownActive: boolean;
   recompileLabel: string;
   notice: string;
+  liveNoticeId: number | null;
   liveText: string;
   liveKind: StatusKind;
   liveId: number;
@@ -74,20 +82,19 @@ const initialState: EditorState = {
   activeProject: null,
   activeFilePath: null,
   compiling: false,
-  hasCompiledOnce: false,
+  shownPdf: null,
   statusText: 'Initializing...',
   statusKind: 'neutral',
   saveError: '',
   saving: false,
-  compileProblem: '',
+  compileProblem: null,
   statusFromCompile: false,
-  compileMetaText: '',
-  pageWarning: false,
   hasLog: false,
   templateModalOpen: false,
   cooldownActive: false,
   recompileLabel: 'Recompile',
   notice: '',
+  liveNoticeId: null,
   liveText: 'Initializing...',
   liveKind: 'neutral',
   liveId: 0,
@@ -124,7 +131,6 @@ export class EditorStore {
   private stale = new Set<string>();
   private unlisten: (() => void) | null = null;
   private noticeTimer: number | null = null;
-  private noticeLiveId = 0;
   private announceSave = new Set<string>();
 
   readonly views: EditorViews = { editor: null, preview: null, errors: null };
@@ -160,49 +166,45 @@ export class EditorStore {
     this.set({ cooldownActive: active, recompileLabel });
   }
 
-  private clearNotice(): void {
+  private stopNoticeTimer(): void {
     if (this.noticeTimer !== null) {
       window.clearTimeout(this.noticeTimer);
       this.noticeTimer = null;
     }
-    this.noticeLiveId = 0;
+  }
+
+  dismissNotice(): void {
+    this.stopNoticeTimer();
+    this.set({ notice: '', liveNoticeId: null });
   }
 
   status(text: string, kind: StatusKind = 'neutral', fromCompile = false): void {
-    const patch: Partial<EditorState> = {
+    this.set({
       statusText: text,
       statusKind: kind,
       statusFromCompile: fromCompile,
-    };
-    if (!this.state.saveError) {
-      const liveId = this.state.liveId + 1;
-      patch.liveText = text;
-      patch.liveKind = kind;
-      patch.liveId = liveId;
-    }
-    this.set(patch);
+      liveText: text,
+      liveKind: kind,
+      liveId: this.state.liveId + 1,
+      liveNoticeId: null,
+    });
   }
 
   /** Shows a short visible confirmation that clears itself after ~4 s; errors stay. */
-  confirm(text: string, kind: StatusKind = 'ok'): void {
-    this.clearNotice();
+  confirm(text: string, kind: StatusKind = 'ok', error = ''): void {
+    this.stopNoticeTimer();
     const liveId = this.state.liveId + 1;
-    this.noticeLiveId = liveId;
     this.set({
+      ...(error && { statusText: error, statusKind: 'error', statusFromCompile: false }),
       notice: text,
-      liveText: text,
-      liveKind: kind,
+      liveNoticeId: liveId,
+      liveText: error,
+      liveKind: error ? 'error' : kind,
       liveId,
     });
     this.noticeTimer = window.setTimeout(() => {
       this.noticeTimer = null;
-      if (!this.mounted || this.noticeLiveId !== liveId) return;
-      this.noticeLiveId = 0;
-      const patch: Partial<EditorState> = { notice: '' };
-      if (this.state.liveId === liveId) {
-        patch.liveText = '';
-      }
-      this.set(patch);
+      this.set({ notice: '', liveNoticeId: null });
     }, NOTICE_DURATION_MS);
   }
 
@@ -276,7 +278,7 @@ export class EditorStore {
   dispose(): void {
     this.mounted = false;
     this.generation++;
-    this.clearNotice();
+    this.stopNoticeTimer();
     this.announceSave.clear();
     this.compile.dispose();
     void this.flushPendingSave(true);
@@ -357,12 +359,8 @@ export class EditorStore {
           const hadSaveError = this.saveErrors.delete(id);
           const shouldConfirm = !this.dirty.has(id) && this.announceSave.delete(id);
           const confirmSaved = this.mounted && shouldConfirm && (hadSaveError || this.state.activeProject?.id === id);
-          if (confirmSaved) {
-            this.publishSaveError(false);
-            this.confirm('Saved locally', 'ok');
-          } else {
-            this.publishSaveError();
-          }
+          this.publishSaveError();
+          if (confirmSaved) this.confirm('Saved locally');
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           this.saveErrors.set(id, `Could not save "${project.name}": ${msg}. Changes kept in this tab; retry with Ctrl+S.`);
@@ -408,22 +406,13 @@ export class EditorStore {
     return copy.id;
   }
 
-  private publishSaveError(clearLiveOnResolve = true): void {
+  private publishSaveError(): void {
     const saveError = this.saveErrors.values().next().value ?? '';
     const saving = this.hasUnsavedChanges();
     if (!this.mounted) return;
-    const saveErrorChanged = saveError !== this.state.saveError;
-    if (!saveErrorChanged && saving === this.state.saving) return;
-    const patch: Partial<EditorState> = { saveError, saving };
-    if (saveErrorChanged && saveError) {
-      const liveId = this.state.liveId + 1;
-      patch.liveText = saveError;
-      patch.liveKind = 'error';
-      patch.liveId = liveId;
-    } else if (clearLiveOnResolve && saveErrorChanged && !saveError && this.state.liveText === this.state.saveError) {
-      patch.liveText = '';
+    if (saveError !== this.state.saveError || saving !== this.state.saving) {
+      this.set({ saveError, saving });
     }
-    this.set(patch);
   }
 
   pageHidden = (): void => {
@@ -475,19 +464,16 @@ export class EditorStore {
 
     const initial = active.files.find((f) => f.path === active.mainFile) ?? active.files[0];
     this.selectionVersion++;
-    const prevNoticeLiveId = this.noticeLiveId;
-    this.clearNotice();
+    this.stopNoticeTimer();
     this.loadDocument(initial);
     this.set({
       activeProject: active,
       activeFilePath: initial?.path ?? null,
-      hasCompiledOnce: false,
-      compileProblem: '',
-      compileMetaText: '',
-      pageWarning: false,
+      shownPdf: null,
+      compileProblem: null,
       hasLog: false,
       notice: '',
-      ...(prevNoticeLiveId && this.state.liveId === prevNoticeLiveId ? { liveText: '' } : {}),
+      liveNoticeId: null,
     });
     this.views.errors?.clear();
     this.views.preview?.clear();
@@ -582,8 +568,7 @@ export class EditorStore {
       return;
     }
     this.selectionVersion++;
-    const prevNoticeLiveId = this.noticeLiveId;
-    this.clearNotice();
+    this.stopNoticeTimer();
     this.loadDocument();
     this.views.errors?.clear();
     this.views.preview?.clear();
@@ -591,9 +576,11 @@ export class EditorStore {
       projects,
       activeProject: null,
       activeFilePath: null,
+      shownPdf: null,
+      compileProblem: null,
       hasLog: false,
       notice: '',
-      ...(prevNoticeLiveId && this.state.liveId === prevNoticeLiveId ? { liveText: '' } : {}),
+      liveNoticeId: null,
     });
     const next = projects[0];
     if (next) {
@@ -875,9 +862,7 @@ export class EditorStore {
     const generation = this.generation;
     const selection = this.selectionVersion;
     const stillSelected = () => this.selectionVersion === selection;
-    const report = (message: string) => {
-      if (stillSelected()) this.status(message, 'error');
-    };
+    let uploadError = '';
     const entries = new Map<string, ProjectFile>();
     const paths = new Set(proj.files.map((file) => file.path));
 
@@ -885,15 +870,15 @@ export class EditorStore {
       const rawName = file.name.replace(/\\/g, '/').split('/').pop() ?? file.name;
       const relErr = validateRelativePath(rawName);
       if (relErr) {
-        report(`Skipped "${file.name}": ${relErr}`);
+        uploadError = `Skipped "${file.name}": ${relErr}`;
         continue;
       }
       if (file.size > MAX_ASSET_BYTES) {
-        report(`Skipped "${rawName}": exceeds 5 MB limit`);
+        uploadError = `Skipped "${rawName}": exceeds 5 MB limit`;
         continue;
       }
       if (!paths.has(rawName) && paths.size >= MAX_FILES) {
-        report(`Cannot add "${rawName}": max ${MAX_FILES} files per project`);
+        uploadError = `Cannot add "${rawName}": max ${MAX_FILES} files per project`;
         break;
       }
 
@@ -902,7 +887,7 @@ export class EditorStore {
         buf = new Uint8Array(await file.arrayBuffer());
       } catch {
         if (generation !== this.generation) return;
-        report(`Could not read "${rawName}".`);
+        uploadError = `Could not read "${rawName}".`;
         continue;
       }
       if (generation !== this.generation || !this.canOpen(proj.id)) return;
@@ -927,19 +912,19 @@ export class EditorStore {
     }
 
     const current = this.state.projects.find((p) => p.id === proj.id);
-    if (!current || entries.size === 0) return;
+    if (!current) return;
     const files = [...current.files];
     let added = 0;
     let lastAdded: ProjectFile | undefined;
     for (const entry of entries.values()) {
       const original = proj.files.find((f) => f.path === entry.path);
       if (current.files.find((f) => f.path === entry.path) !== original) {
-        report(`Skipped "${entry.path}": it changed while the upload was being read.`);
+        uploadError = `Skipped "${entry.path}": it changed while the upload was being read.`;
         continue;
       }
       const existingIdx = files.findIndex((f) => f.path === entry.path);
       if (existingIdx === -1 && files.length >= MAX_FILES) {
-        report(`Cannot add "${entry.path}": max ${MAX_FILES} files per project`);
+        uploadError = `Cannot add "${entry.path}": max ${MAX_FILES} files per project`;
         break;
       }
       if (existingIdx >= 0) {
@@ -955,7 +940,7 @@ export class EditorStore {
       const updated = withFiles(current, files);
       if (stillSelected()) {
         this.updateProject(updated, {}, lastAdded);
-        this.confirm(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok');
+        this.confirm(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok', uploadError);
       } else {
         if (this.state.activeProject?.id === current.id) {
           const path = this.state.activeFilePath;
@@ -965,6 +950,8 @@ export class EditorStore {
         this.updateProject(updated);
       }
       await this.flushProject(proj.id, true);
+    } else if (uploadError && stillSelected()) {
+      this.status(uploadError, 'error');
     }
   }
 }

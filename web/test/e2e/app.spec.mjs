@@ -71,7 +71,7 @@ test.describe('open', () => {
     // (no Retry-After): the preview must keep its placeholder and stay usable.
     await openApp(page, { settle: 'Internal compiler error', compile: () => ({ status: 500, error: 'Internal compiler error' }) });
 
-    await expect(page.locator('#pdf-message')).toHaveText('Press Ctrl+S or click Recompile to generate a PDF.');
+    await expect(page.locator('#pdf-message')).toHaveText('There is no PDF yet. Internal compiler error');
     await expect(page.locator('#pdf-pages canvas')).toHaveCount(0);
     await expect(page.locator('#pdf-download-btn')).toBeDisabled();
     await expect(status(page)).toHaveClass('status-msg error');
@@ -121,14 +121,14 @@ test.describe('compile', () => {
 
   test('shows compile errors, the log, and jumps to the error line', async ({ page }) => {
     await openApp(page, {
-      settle: 'Compile failed (timeout) — 2 errors',
+      settle: 'Compile failed, 2 errors',
       compile: () => ({ json: failedCompileResult() }),
     });
 
-    await expect(status(page)).toHaveText('Compile failed (timeout) — 2 errors');
+    await expect(status(page)).toHaveText('Compile failed, 2 errors');
     await expect(status(page)).toHaveClass('status-msg error');
     await expect(page.locator('#compile-meta')).toHaveText(
-      /pdflatex · .+ \(2\.3s\) · 0 pages · 20 MB RSS/,
+      /pdflatex · .+ \(2\.3s\) · 20 MB RSS/,
     );
     await expect(page.locator('#page-warning')).toBeHidden();
 

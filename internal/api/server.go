@@ -28,6 +28,8 @@ import (
 
 const contentSecurityPolicy = "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
+const privacyPage = "/privacy.html"
+
 func init() {
 	_ = mime.AddExtensionType(".mjs", "text/javascript; charset=utf-8")
 	_ = mime.AddExtensionType(".js", "text/javascript; charset=utf-8")
@@ -292,7 +294,7 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 		serveStaticFS(os.DirFS(distDir), w, r)
 		return
 	}
-	if r.URL.Path != "/" {
+	if r.URL.Path != "/" && r.URL.Path != privacyPage {
 		http.NotFound(w, r)
 		return
 	}
@@ -318,7 +320,7 @@ func findWebDistDir() string {
 }
 
 func serveStaticFS(fsys fs.FS, w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+	if r.URL.Path == "/" || r.URL.Path == "/index.html" || r.URL.Path == privacyPage {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	if strings.HasSuffix(strings.ToLower(r.URL.Path), ".mjs") {

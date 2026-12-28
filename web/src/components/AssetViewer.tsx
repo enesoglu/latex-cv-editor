@@ -3,6 +3,8 @@ import type { ProjectFile } from '../storage';
 import { formatBytes } from '../validation';
 import { useStore } from './useStore';
 
+const COPY_CONFIRMATION = 'Copied snippet for ';
+
 /** Preview card for the selected binary asset, with its include snippet. */
 export function AssetViewer({ file }: { file: ProjectFile }) {
   const store = useStore();
@@ -25,6 +27,7 @@ export function AssetViewer({ file }: { file: ProjectFile }) {
   }, [file, isImage, ext]);
 
   const snippet = `\\includegraphics[width=3cm]{${file.path}}`;
+  const confirmation = COPY_CONFIRMATION + file.path;
 
   return (
     <div className="asset-card">
@@ -39,20 +42,23 @@ export function AssetViewer({ file }: { file: ProjectFile }) {
         onClick={() => {
           const generation = store.generation;
           const selection = store.selectionVersion;
+          const reportFailure = (suffix: string) => {
+            if (generation !== store.generation || selection !== store.selectionVersion) return;
+            if (store.state.notice.startsWith(COPY_CONFIRMATION)) store.dismissNotice();
+            store.status(`Could not copy snippet for ${file.path}${suffix}`, 'error');
+          };
           void (async () => {
             if (!navigator.clipboard?.writeText) {
-              store.status(`Could not copy snippet for ${file.path}: clipboard unavailable.`, 'error');
+              reportFailure(': clipboard unavailable.');
               return;
             }
             try {
               await navigator.clipboard.writeText(snippet);
               if (generation === store.generation && selection === store.selectionVersion) {
-                store.confirm(`Copied snippet for ${file.path}`);
+                store.confirm(confirmation);
               }
             } catch {
-              if (generation === store.generation && selection === store.selectionVersion) {
-                store.status(`Could not copy snippet for ${file.path}.`, 'error');
-              }
+              reportFailure('.');
             }
           })();
         }}
