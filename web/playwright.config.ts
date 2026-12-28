@@ -9,6 +9,7 @@ export default defineConfig({
   testDir: './test/e2e',
   outputDir: './test-results',
   fullyParallel: true,
+  workers: 2,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: [['list']],

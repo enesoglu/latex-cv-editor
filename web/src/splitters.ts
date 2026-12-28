@@ -1,3 +1,5 @@
+import { readPreference, savePreference } from './preference';
+
 export interface SplitterOptions {
   workspace: HTMLElement;
   leftPane: HTMLElement;
@@ -15,12 +17,12 @@ const MIN_CENTER = 260;
 const MIN_RIGHT = 260;
 
 export function initSplitters(opts: SplitterOptions): () => void {
-  const savedLeft = Number(localStorage.getItem(STORAGE_LEFT_KEY));
+  const savedLeft = Number(readPreference(STORAGE_LEFT_KEY));
   if (Number.isFinite(savedLeft) && savedLeft >= MIN_LEFT && savedLeft <= MAX_LEFT) {
     opts.leftPane.style.width = `${savedLeft}px`;
   }
 
-  const savedRight = Number(localStorage.getItem(STORAGE_RIGHT_KEY));
+  const savedRight = Number(readPreference(STORAGE_RIGHT_KEY));
   if (Number.isFinite(savedRight) && savedRight >= MIN_RIGHT) {
     opts.rightPane.style.width = `${savedRight}px`;
   }
@@ -31,7 +33,7 @@ export function initSplitters(opts: SplitterOptions): () => void {
     const maxAllowed = Math.min(MAX_LEFT, rect.width - rightWidth - MIN_CENTER);
     const width = clamp(clientX - rect.left, MIN_LEFT, Math.max(MIN_LEFT, maxAllowed));
     opts.leftPane.style.width = `${Math.round(width)}px`;
-    localStorage.setItem(STORAGE_LEFT_KEY, String(Math.round(width)));
+    savePreference(STORAGE_LEFT_KEY, String(Math.round(width)));
   });
 
   const disposeRight = attachDrag(opts.rightHandle, (clientX) => {
@@ -40,7 +42,7 @@ export function initSplitters(opts: SplitterOptions): () => void {
     const maxAllowed = rect.width - leftWidth - MIN_CENTER;
     const width = clamp(rect.right - clientX, MIN_RIGHT, Math.max(MIN_RIGHT, maxAllowed));
     opts.rightPane.style.width = `${Math.round(width)}px`;
-    localStorage.setItem(STORAGE_RIGHT_KEY, String(Math.round(width)));
+    savePreference(STORAGE_RIGHT_KEY, String(Math.round(width)));
   });
 
   return () => {
@@ -73,7 +75,16 @@ function attachDrag(handle: HTMLElement, onMove: (clientX: number) => void): () 
   };
 
   handle.addEventListener('pointerdown', onPointerDown);
-  return () => handle.removeEventListener('pointerdown', onPointerDown);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    onMove(handle.getBoundingClientRect().x + (event.key === 'ArrowLeft' ? -16 : 16));
+  };
+  handle.addEventListener('keydown', onKeyDown);
+  return () => {
+    handle.removeEventListener('pointerdown', onPointerDown);
+    handle.removeEventListener('keydown', onKeyDown);
+  };
 }
 
 function clamp(val: number, min: number, max: number): number {

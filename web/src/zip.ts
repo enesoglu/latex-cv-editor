@@ -27,7 +27,22 @@ export interface ImportedZipProject {
 }
 
 export function importProjectZip(zipBytes: Uint8Array): ImportedZipProject {
-  const raw = unzipSync(zipBytes);
+  // Checked against the sizes in the archive's directory, before anything is unpacked:
+  // a small archive can expand to more memory than the browser has.
+  let declaredBytes = 0;
+  const raw = unzipSync(zipBytes, {
+    filter: ({ name, originalSize }) => {
+      if (name.endsWith('/') || isHidden(name)) return false;
+      if (originalSize > MAX_ASSET_BYTES) {
+        throw new Error(`File "${name}" exceeds the 5 MB per-file limit.`);
+      }
+      declaredBytes += originalSize;
+      if (declaredBytes > MAX_REQUEST_BYTES) {
+        throw new Error('Archive total size exceeds the 10 MB project limit.');
+      }
+      return true;
+    },
+  });
   const entries = Object.entries(raw).filter(([name]) => !name.endsWith('/'));
 
   // Strip a single common top-level wrapper folder if present (e.g. GitHub/Overleaf zip exports).
@@ -41,7 +56,7 @@ export function importProjectZip(zipBytes: Uint8Array): ImportedZipProject {
     const relPath = normalizedNames[i];
 
     // Silently skip macOS metadata folders or hidden files inside zip archives.
-    if (relPath.startsWith('__MACOSX/') || relPath.split('/').some((s) => s.startsWith('.'))) {
+    if (isHidden(relPath)) {
       continue;
     }
 
@@ -97,6 +112,10 @@ export function importProjectZip(zipBytes: Uint8Array): ImportedZipProject {
   }
 
   return { files, mainFile };
+}
+
+function isHidden(path: string): boolean {
+  return path.startsWith('__MACOSX/') || path.split('/').some((s) => s.startsWith('.'));
 }
 
 function stripCommonRootFolder(paths: string[]): string[] {

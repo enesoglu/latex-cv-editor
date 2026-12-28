@@ -24,7 +24,29 @@ const STORE_PROJECTS = 'projects';
 const STORE_META = 'meta';
 const KEY_ACTIVE_PROJECT = 'activeProjectId';
 
+/** Kept open so a write can be issued while the page unloads. */
+let connection: IDBDatabase | null = null;
+
+/** updatedAt of every revision this tab has read or written, per project. */
+const seen = new Map<string, Set<number>>();
+const persisted = new Set<string>();
+
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('latex-cv-editor') : null;
+
+/** Calls `listener` with the id of a project another tab has written or deleted. */
+export function onOtherTabWrite(listener: (id: string) => void): () => void {
+  const receive = (event: MessageEvent<string>) => listener(event.data);
+  channel?.addEventListener('message', receive);
+  return () => channel?.removeEventListener('message', receive);
+}
+
+function remember(project: ProjectRecord): void {
+  const revisions = seen.get(project.id) ?? new Set<number>();
+  seen.set(project.id, revisions.add(project.updatedAt));
+}
+
 function openDB(): Promise<IDBDatabase> {
+  if (connection) return Promise.resolve(connection);
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     let failed = false;
@@ -46,8 +68,24 @@ function openDB(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => {
       window.clearTimeout(timeout);
-      if (failed) req.result.close();
-      else resolve(req.result);
+      const db = req.result;
+      if (failed) {
+        db.close();
+        return;
+      }
+      if (connection) db.close();
+      else {
+        connection = db;
+        const forget = () => {
+          if (connection === db) connection = null;
+        };
+        db.onversionchange = () => {
+          forget();
+          db.close();
+        };
+        db.onclose = forget;
+      }
+      resolve(connection);
     };
     req.onerror = () => fail(req.error ?? new Error('Failed to open IndexedDB'));
   });
@@ -65,15 +103,12 @@ async function withStore<T>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  const db = await openDB();
-  try {
-    const tx = db.transaction(name, mode);
-    const request = run(tx.objectStore(name));
-    await txDone(tx);
-    return request.result;
-  } finally {
-    db.close();
-  }
+  // With an open connection the transaction starts in the calling task.
+  const db = connection ?? await openDB();
+  const tx = db.transaction(name, mode);
+  const request = run(tx.objectStore(name));
+  await txDone(tx);
+  return request.result;
 }
 
 export async function listProjects(): Promise<ProjectRecord[]> {
@@ -81,12 +116,69 @@ export async function listProjects(): Promise<ProjectRecord[]> {
   return items.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function saveProject(project: ProjectRecord): Promise<void> {
-  await withStore(STORE_PROJECTS, 'readwrite', (store) => store.put(project));
+/** Marks a stored record as the one this tab is now editing. */
+export function adoptProject(project: ProjectRecord): void {
+  remember(project);
+  persisted.add(project.id);
+}
+
+/**
+ * Writes the project, unless another tab has changed or deleted it since this
+ * tab read it. Returns false in that case and leaves the stored record alone.
+ */
+export async function saveProject(project: ProjectRecord): Promise<boolean> {
+  let conflict = false;
+  let failure: unknown;
+  await withStore(STORE_PROJECTS, 'readwrite', (store) => {
+    const current = store.get(project.id);
+    current.onsuccess = () => {
+      const stored = current.result as ProjectRecord | undefined;
+      conflict = stored ? !seen.get(project.id)?.has(stored.updatedAt) : persisted.has(project.id);
+      if (conflict) return;
+      remember(project);
+      try {
+        store.put(project);
+      } catch (err) {
+        // Thrown inside a callback, the reason would be lost in a bare abort.
+        failure = err;
+        store.transaction.abort();
+      }
+    };
+    return current;
+  }).catch((err) => {
+    throw failure ?? err;
+  });
+  if (conflict) return false;
+  persisted.add(project.id);
+  channel?.postMessage(project.id);
+  return true;
+}
+
+/**
+ * For a page that is going away: the unconditional write is issued in the
+ * calling task, because no later callback is sure to run.
+ */
+export function saveProjectNow(project: ProjectRecord): void {
+  if (!connection) return;
+  try {
+    const tx = connection.transaction(STORE_PROJECTS, 'readwrite');
+    tx.objectStore(STORE_PROJECTS).put(project);
+    remember(project);
+    tx.oncomplete = () => {
+      persisted.add(project.id);
+      channel?.postMessage(project.id);
+    };
+    tx.commit?.();
+  } catch {
+    // The ordinary save that follows reports the failure.
+  }
 }
 
 export async function deleteProject(id: string): Promise<void> {
   await withStore(STORE_PROJECTS, 'readwrite', (store) => store.delete(id));
+  seen.delete(id);
+  persisted.delete(id);
+  channel?.postMessage(id);
 }
 
 export async function getActiveProjectId(): Promise<string | null> {
