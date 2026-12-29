@@ -1,5 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { t } from './i18n';
+import { reasonOf } from './messages';
 import { readPreference, savePreference } from './preference';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -42,6 +44,7 @@ export class PdfPreview {
   private displayed: PreviewDocument | null = null;
   private pending: PendingDocument | null = null;
   private renderSeq = 0;
+  private meta: 'pdf.ready' | 'pdf.error' = 'pdf.ready';
   private emptyMessage = '';
   private resizeTimer: number | null = null;
   private resizeObserver: ResizeObserver;
@@ -54,13 +57,13 @@ export class PdfPreview {
     this.container.innerHTML = `
       <div class="pane-header pdf-header">
         <div class="pdf-controls">
-          <button class="plain" id="pdf-zoom-out" aria-label="Zoom out" type="button">
+          <button class="plain" id="pdf-zoom-out" type="button">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M1 8h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
           </button>
-          <button class="plain pdf-zoom-label" id="pdf-zoom-fit" aria-label="Fit width" type="button"><span id="pdf-zoom-label">Fit</span></button>
-          <button class="plain" id="pdf-zoom-in" aria-label="Zoom in" type="button">
+          <button class="plain pdf-zoom-label" id="pdf-zoom-fit" type="button"><span id="pdf-zoom-label"></span></button>
+          <button class="plain" id="pdf-zoom-in" type="button">
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M1 8h14M8 1v14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
             </svg>
@@ -71,7 +74,7 @@ export class PdfPreview {
       <div class="pdf-scroll" id="pdf-scroll">
         <div class="preview-placeholder" id="pdf-message"></div>
         <div class="pdf-pages" id="pdf-pages"></div>
-        <div class="pdf-meta" id="preview-meta">Ready</div>
+        <div class="pdf-meta" id="preview-meta"></div>
       </div>
     `;
 
@@ -93,7 +96,7 @@ export class PdfPreview {
     });
     this.scrollEl.addEventListener('scroll', () => this.updatePageLabel());
 
-    this.updateZoomLabel();
+    this.refreshLanguage();
 
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.displayed || this.pending || !this.scrollEl.clientWidth || this.zoomMode !== 'fit') return;
@@ -114,7 +117,7 @@ export class PdfPreview {
 
   async renderBytes(bytes: Uint8Array, preserveScroll: boolean, accept: () => void): Promise<void> {
     const seq = ++this.renderSeq;
-    if (!this.displayed) this.showMessage('Rendering PDF...');
+    if (!this.displayed) this.showMessage(t('pdf.rendering'));
 
     let pending: PendingDocument | undefined;
     try {
@@ -141,9 +144,8 @@ export class PdfPreview {
     } catch (err) {
       if (seq !== this.renderSeq) return;
       if (!this.displayed) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.metaEl.textContent = 'Error';
-        this.showMessage(`Failed to render PDF: ${msg}`);
+        this.showMeta('pdf.error');
+        this.showMessage(t('pdf.renderFailed', { reason: reasonOf(err) }));
       }
       throw err;
     } finally {
@@ -155,6 +157,20 @@ export class PdfPreview {
         }
       }
     }
+  }
+
+  refreshLanguage(): void {
+    for (const [id, key] of [['out', 'pdf.zoomOut'], ['fit', 'pdf.fitWidth'], ['in', 'pdf.zoomIn']] as const) {
+      this.container.querySelector(`#pdf-zoom-${id}`)!.setAttribute('aria-label', t(key));
+    }
+    this.updateZoomLabel();
+    this.showMeta(this.meta);
+    this.updatePageLabel();
+  }
+
+  private showMeta(meta: typeof this.meta): void {
+    this.meta = meta;
+    this.metaEl.textContent = t(meta);
   }
 
   zoomOut(): void { this.stepZoom(-ZOOM_STEP); }
@@ -171,7 +187,7 @@ export class PdfPreview {
     this.disposeDocuments();
     this.pagesEl.replaceChildren();
     this.showMessage(this.emptyMessage);
-    this.metaEl.textContent = 'Ready';
+    this.showMeta('pdf.ready');
   }
 
   destroy(): void {
@@ -215,7 +231,7 @@ export class PdfPreview {
   }
 
   private updateZoomLabel(): void {
-    const label = this.zoomMode === 'fit' ? 'Fit' : `${Math.round(this.zoomMode * 100)}%`;
+    const label = this.zoomMode === 'fit' ? t('pdf.fit') : t('pdf.percent', { value: Math.round(this.zoomMode * 100) });
     this.zoomLabelEl.textContent = label;
     this.onZoomChange?.(label);
   }
@@ -235,7 +251,7 @@ export class PdfPreview {
     const edge = this.scrollEl.getBoundingClientRect().top;
     let current = 1;
     while (current < pages.length && pages[current - 1].getBoundingClientRect().bottom <= edge) current++;
-    const label = `Page ${current} of ${pages.length}`;
+    const label = t('pdf.page', { page: current, count: pages.length });
     if (this.metaEl.textContent !== label) this.metaEl.textContent = label;
   }
 
@@ -252,7 +268,7 @@ export class PdfPreview {
       this.showPages(pages, layout, seq, true);
     } catch (err) {
       if (seq === this.renderSeq) {
-        this.showMessage(`Failed to render PDF: ${err instanceof Error ? err.message : String(err)}`);
+        this.showMessage(t('pdf.renderFailed', { reason: reasonOf(err) }));
       }
     }
   }
@@ -305,7 +321,7 @@ export class PdfPreview {
     // successfully and will be drawn at the actual width when the pane opens.
     if (layout.zoom === 'fit' && !layout.fitWidth) {
       this.pagesEl.replaceChildren();
-      this.metaEl.textContent = 'Ready';
+      this.showMeta('pdf.ready');
       return;
     }
     const prevTop = preserveScroll ? this.scrollEl.scrollTop : 0;

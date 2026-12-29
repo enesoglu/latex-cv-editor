@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { t } from './i18n';
 import type { ProjectFile, ProjectRecord } from './storage';
 import {
   isTextFile,
@@ -30,15 +31,15 @@ export function importProjectZip(zipBytes: Uint8Array): ImportedZipProject {
   // Checked against the sizes in the archive's directory, before anything is unpacked:
   // a small archive can expand to more memory than the browser has.
   let declaredBytes = 0;
-  const raw = unzipSync(zipBytes, {
+  const raw = unzip(zipBytes, {
     filter: ({ name, originalSize }) => {
       if (name.endsWith('/') || isHidden(name)) return false;
       if (originalSize > MAX_ASSET_BYTES) {
-        throw new Error(`File "${name}" exceeds the 5 MB per-file limit.`);
+        throw new Error(t('zip.fileSize', { name }));
       }
       declaredBytes += originalSize;
       if (declaredBytes > MAX_REQUEST_BYTES) {
-        throw new Error('Archive total size exceeds the 10 MB project limit.');
+        throw new Error(t('zip.totalSize'));
       }
       return true;
     },
@@ -62,17 +63,17 @@ export function importProjectZip(zipBytes: Uint8Array): ImportedZipProject {
 
     const pathErr = validateRelativePath(relPath);
     if (pathErr) {
-      throw new Error(`Invalid entry "${relPath}" in archive: ${pathErr}`);
+      throw new Error(t('zip.entry', { name: relPath, reason: pathErr }));
     }
     if (data.byteLength > MAX_ASSET_BYTES) {
-      throw new Error(`File "${relPath}" exceeds the 5 MB per-file limit.`);
+      throw new Error(t('zip.fileSize', { name: relPath }));
     }
     totalBytes += data.byteLength;
     if (totalBytes > MAX_REQUEST_BYTES) {
-      throw new Error('Archive total size exceeds the 10 MB project limit.');
+      throw new Error(t('zip.totalSize'));
     }
     if (files.length >= MAX_FILES) {
-      throw new Error(`Archive exceeds maximum of ${MAX_FILES} files.`);
+      throw new Error(t('zip.count', { max: MAX_FILES }));
     }
 
     if (isTextFile(relPath)) {
@@ -96,12 +97,12 @@ export function importProjectZip(zipBytes: Uint8Array): ImportedZipProject {
   }
 
   if (files.length === 0) {
-    throw new Error('No supported LaTeX or asset files found in archive.');
+    throw new Error(t('zip.empty'));
   }
 
   const texFiles = files.filter((f) => f.path.toLowerCase().endsWith('.tex'));
   if (texFiles.length === 0) {
-    throw new Error('Archive must contain at least one .tex file.');
+    throw new Error(t('zip.noTex'));
   }
 
   const mainFile =
@@ -112,6 +113,15 @@ export function importProjectZip(zipBytes: Uint8Array): ImportedZipProject {
   }
 
   return { files, mainFile };
+}
+
+/** fflate explains a damaged archive in English and gives its own errors a code. */
+function unzip(...args: Parameters<typeof unzipSync>): ReturnType<typeof unzipSync> {
+  try {
+    return unzipSync(...args);
+  } catch (error) {
+    throw error instanceof Error && 'code' in error ? new Error(t('zip.damaged')) : error;
+  }
 }
 
 function isHidden(path: string): boolean {

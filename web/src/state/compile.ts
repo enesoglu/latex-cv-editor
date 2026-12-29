@@ -5,15 +5,17 @@ import {
   type CompileResult,
 } from '../api';
 import { CompileCooldown } from '../compileCooldown';
+import { getLanguage, say, t, type Text, type TextKey } from '../i18n';
+import { countErrors, reasonOf, serverText } from '../messages';
 import type { EditorStore, StatusKind } from './store';
 import { formatDuration } from './updates';
 
 /** The server's exit reasons that a person can act on, in words. */
-const LIMIT_REASONS: Record<string, string | undefined> = {
-  wall_timeout: 'took too long',
-  cpu_limit: 'took too long',
-  as_limit: 'ran out of memory',
-  fsize_exceeded: 'output too large',
+const LIMIT_REASONS: Record<string, Extract<TextKey, `limit.${string}`> | undefined> = {
+  wall_timeout: 'limit.time',
+  cpu_limit: 'limit.time',
+  as_limit: 'limit.memory',
+  fsize_exceeded: 'limit.output',
 };
 
 /**
@@ -54,7 +56,7 @@ export class CompileController {
     const store = this.store;
     if (!store.state.activeProject) return;
     const { generation, selectionVersion } = store;
-    const save = (confirmation?: string, kind?: StatusKind) => {
+    const save = (confirmation?: Text, kind?: StatusKind) => {
       void store.flushPendingSave(true).then((saved) => {
         if (confirmation && saved && generation === store.generation && selectionVersion === store.selectionVersion) {
           store.confirm(confirmation, kind);
@@ -62,15 +64,18 @@ export class CompileController {
       });
     };
     this.cooldown.handleSaveShortcut(
-      () => save(`Saved locally (retry compile in ${this.cooldown.remainingSeconds()}s)`, 'neutral'),
       () => {
-        save(store.state.saveError ? 'Saved locally' : undefined);
+        const seconds = this.cooldown.remainingSeconds();
+        save(() => t('save.doneCooldown', { seconds }), 'neutral');
+      },
+      () => {
+        save(store.state.saveError ? () => t('save.done') : undefined);
         void this.trigger();
       },
     );
   }
 
-  private syncCooldownState(): void {
+  syncCooldownState(): void {
     this.store.setCooldownState(
       this.cooldown.isActive(),
       this.cooldown.formatRecompileLabel(this.store.state.compiling),
@@ -101,7 +106,7 @@ export class CompileController {
       store.set({ compiling: true });
       store.views.errors?.beginCompile();
       this.syncCooldownState();
-      store.status(`Compiling ${project.mainFile} with ${project.engine}...`);
+      store.status(() => t('status.compiling', { file: project.mainFile, engine: project.engine }));
 
       try {
         await store.flushPendingSave(true);
@@ -115,10 +120,11 @@ export class CompileController {
 
         if (res.pdfBase64 && store.views.preview) {
           try {
+            const finished = new Date();
             const shownPdf = {
               bytes: decodeBase64ToBytes(res.pdfBase64),
               filename: current.mainFile.replace(/\.tex$/i, '') + '.pdf',
-              details: this.formatCompileMeta(res),
+              details: () => this.formatCompileMeta(res, finished),
               pageWarning: res.pages > 1,
               source: current,
             };
@@ -127,8 +133,7 @@ export class CompileController {
             });
           } catch (err) {
             if (isCurrent()) {
-              const message = `Failed to render PDF: ${err instanceof Error ? err.message : String(err)}`;
-              this.reportError(message);
+              this.reportError(() => t('pdf.renderFailed', { reason: reasonOf(err) }));
             }
           }
         }
@@ -149,15 +154,15 @@ export class CompileController {
           const displayRetrySec = enteredCooldown
             ? this.cooldown.remainingSeconds()
             : err.retryAfterSec;
-          const retryHint =
-            displayRetrySec && !/retry in \d+s/i.test(err.message)
-              ? ` (retry in ${displayRetrySec}s)`
-              : '';
-          const msg = `${err.message}${retryHint}`;
-          this.reportError(msg, err.message);
+          const reason = serverText(err.message);
+          const status = displayRetrySec && !/retry in \d+s/i.test(err.message)
+            ? () => t('status.retryHint', { reason: say(reason), seconds: displayRetrySec })
+            : reason;
+          this.reportError(status, reason);
         } else if (isCurrent()) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.reportError(`Compile request failed: ${msg}`, msg, msg);
+          // fetch() rejects with a TypeError, worded by the browser, when it cannot reach the server.
+          const reason = err instanceof TypeError ? () => t('status.offline') : reasonOf(err);
+          this.reportError(() => t('status.requestFailed', { reason: say(reason) }), reason, reason);
         }
       } finally {
         if (generation === store.generation) {
@@ -168,15 +173,15 @@ export class CompileController {
     } while (generation === store.generation && this.queued && !this.cooldown.isActive());
   }
 
-  private formatCompileMeta(res: CompileResult): string {
-    const now = new Date().toLocaleTimeString();
+  private formatCompileMeta(res: CompileResult, finished: Date): string {
+    const now = finished.toLocaleTimeString(getLanguage() === 'tr' ? 'tr' : undefined);
     const dur = formatDuration(res.durationMs);
-    const pagesText = res.pages === 0 ? '' : res.pages === 1 ? ' · 1 page' : ` · ${res.pages} pages`;
-    const rssText = res.peakRssKb > 0 ? ` · ${Math.round(res.peakRssKb / 1024)} MB RSS` : '';
+    const pagesText = res.pages === 0 ? '' : ` · ${res.pages === 1 ? t('status.pageOne') : t('status.pageMany', { count: res.pages })}`;
+    const rssText = res.peakRssKb > 0 ? ` · ${t('status.memory', { size: Math.round(res.peakRssKb / 1024) })}` : '';
     return `${res.engine} · ${now} (${dur})${pagesText}${rssText}`;
   }
 
-  private reportError(status: string, problem = status, log = status): void {
+  private reportError(status: Text, problem = status, log = status): void {
     this.store.status(status, 'error', true);
     this.store.views.errors?.showServerError(log);
     this.store.set({ hasLog: true, compileProblem: { message: problem } });
@@ -184,21 +189,23 @@ export class CompileController {
 
   private applyResult(res: CompileResult, mainFile: string): void {
     const store = this.store;
+    const errCount = res.errors.length;
+    const finished = new Date();
 
     store.set({
       compileProblem: res.ok ? null : {
-        message: res.errors.length ? `${res.errors.length} error${res.errors.length === 1 ? '' : 's'}` : 'Compile failed',
-        details: this.formatCompileMeta(res),
+        message: () => errCount ? countErrors(errCount) : t('status.failed'),
+        details: () => this.formatCompileMeta(res, finished),
       },
     });
 
     if (res.ok) {
-      store.status(`Compiled ${store.state.activeProject?.mainFile ?? 'CV'} successfully`, 'ok');
+      const file = store.state.activeProject?.mainFile ?? 'CV';
+      store.status(() => t('status.compiled', { file }), 'ok');
     } else {
-      const errCount = res.errors.length;
       const limit = LIMIT_REASONS[res.exitReason];
       store.status(
-        `Compile failed${limit ? ` (${limit})` : ''}, ${errCount} error${errCount === 1 ? '' : 's'}`,
+        () => `${limit ? t('status.failedLimit', { reason: t(limit) }) : t('status.failed')}, ${countErrors(errCount)}`,
         'error',
         true,
       );

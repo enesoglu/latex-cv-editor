@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { t } from '../i18n';
 import { totalProjectBytes } from '../storage';
 import { estimateCompileRequestBytes, formatBytes, formatProjectLimits, MAX_FILES } from '../validation';
 import type { EditAction } from './ActionDialog';
@@ -48,7 +49,7 @@ export function FilesPane({ onAction, onCode }: {
 
   return (
     <aside className={`pane pane-files${dragOver ? ' drag-over' : ''}`} id="pane-files"
-      aria-label="Project files" onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
+      aria-label={t('files.label')} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
       onDragLeave={() => setDragOver(false)} onDrop={(event) => {
         event.preventDefault();
         setDragOver(false);
@@ -61,10 +62,10 @@ export function FilesPane({ onAction, onCode }: {
             <button key={file.path} type="button" className={`file-item plain${file.path === activeFilePath ? ' active' : ''}`}
               aria-pressed={file.path === activeFilePath}
               data-main={fileIsMain}
-              title={`${file.path} · ${formatBytes(file.size)}${fileIsMain ? ' · Main file' : ''}`}
+              title={`${file.path} · ${formatBytes(file.size)}${fileIsMain ? ` · ${t('files.mainLong')}` : ''}`}
               onClick={() => { store.selectFile(file.path); onCode(); }}>
               <span className="file-name">{file.path}</span>
-              {fileIsMain && <>{' '}<span className="file-main">main</span></>}
+              {fileIsMain && <>{' '}<span className="file-main">{t('files.main')}</span></>}
             </button>
           );
         })}
@@ -83,23 +84,23 @@ export function FilesPane({ onAction, onCode }: {
             if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
           }}
           onKeyDown={(event) => { if (event.key === 'Escape' && event.currentTarget.open) closeActions(); }}>
-          <summary className="plain file-actions-trigger" ref={actionsSummary} id="file-actions-menu-trigger">File actions</summary>
+          <summary className="plain file-actions-trigger" ref={actionsSummary} id="file-actions-menu-trigger">{t('files.actions')}</summary>
           <div className="menu-panel">
             {activeFilePath && <p className="menu-info">{activeFilePath}</p>}
             <button id="rename-file-btn" type="button" disabled={!activeFilePath} onClick={() => {
               if (!activeFilePath) return;
               closeActions();
-              onAction({ title: 'Rename file', name: activeFilePath, run: (value) => store.renameFile(value) });
-            }}>Rename file</button>
+              onAction({ title: t('files.rename'), name: activeFilePath, run: (value) => store.renameFile(value) });
+            }}>{t('files.rename')}</button>
             <button id="set-main-btn" type="button" disabled={isMain || !activeFilePath?.toLowerCase().endsWith('.tex')}
               onClick={() => { closeActions(); void store.setMainFile().catch((error) => store.status(String(error), 'error')); }}>
-              Set as main file
+              {t('files.setMain')}
             </button>
             <button id="delete-file-btn" type="button" className="failure" disabled={!canDelete} onClick={() => {
               if (!activeFilePath) return;
               closeActions();
-              onAction({ title: 'Delete file', name: activeFilePath, destructive: true, run: () => store.deleteActiveFile() });
-            }}>Delete file</button>
+              onAction({ title: t('files.delete'), name: activeFilePath, destructive: true, run: () => store.deleteActiveFile() });
+            }}>{t('files.delete')}</button>
           </div>
         </details>
         <details className="file-menu" ref={menu} onToggle={(event) => setMenuOpen(event.currentTarget.open)}
@@ -107,20 +108,20 @@ export function FilesPane({ onAction, onCode }: {
             if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
           }}
           onKeyDown={(event) => { if (event.key === 'Escape' && event.currentTarget.open) close(); }}>
-          <summary className="btn" ref={summary} id="file-menu-trigger">Add file</summary>
+          <summary className="btn" ref={summary} id="file-menu-trigger">{t('files.add')}</summary>
           <div className="menu-panel">
             <button id="new-file-btn" type="button" disabled={!canAdd} onClick={() => {
               close();
-              onAction({ title: 'New file', name: 'sections/custom.tex', run: (value) => store.createFile(value) });
-            }}>New file</button>
+              onAction({ title: t('files.new'), name: 'sections/custom.tex', run: (value) => store.createFile(value) });
+            }}>{t('files.new')}</button>
             <button id="upload-asset-btn" type="button" disabled={!canAdd} onClick={() => {
               if (upload.current) {
                 upload.current.value = '';
                 upload.current.click();
               }
               close();
-            }}>Upload files or images</button>
-            <p className="menu-info" id="drop-hint">You can also drop files here.</p>
+            }}>{t('files.upload')}</button>
+            <p className="menu-info" id="drop-hint">{t('files.drop')}</p>
           </div>
         </details>
       </div>

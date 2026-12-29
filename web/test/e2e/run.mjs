@@ -1,5 +1,5 @@
 /**
- * `npm run e2e`: build the app, start `vite preview` on port 5230, run the
+ * `npm run e2e`: build the app, start `vite preview` on port 5230 (or E2E_PORT), run the
  * Playwright suite against it, then stop the server. Building here (instead of
  * trusting an existing dist/) guarantees the tests always run against the
  * current sources; a stale dist would pass silently otherwise.
@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, preview } from 'vite';
 
-const PORT = 5230;
+const PORT = Number(process.env.E2E_PORT) || 5230;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const webDir = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const playwrightCli = join(webDir, 'node_modules', '@playwright', 'test', 'cli.js');

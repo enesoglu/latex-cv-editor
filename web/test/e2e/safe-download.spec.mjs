@@ -79,7 +79,7 @@ test('an error in an included file names the file and opens it', async ({ page }
   });
   const items = page.locator('#error-panel .error-item');
   await expect(items.first()).toHaveText('Line 4Missing $ inserted.');
-  await expect(items.nth(1)).toHaveText('Line 2sections/experience.tex: Undefined control sequence.');
+  await expect(items.nth(1).locator('.error-message')).toHaveText('sections/experience.tex: Undefined control sequence.');
   await items.nth(1).click();
   await expect(page.locator('#active-file-label')).toHaveText('sections/experience.tex');
   await expect(page.locator('.cm-activeLine')).toHaveText('Lead engineer at Example Corp.');

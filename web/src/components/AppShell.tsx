@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { t } from '../i18n';
 import { initSplitters } from '../splitters';
 import { EditorPane } from './EditorPane';
 import { FilesPane } from './FilesPane';
@@ -60,11 +61,11 @@ function SaveWarning({ onRetry, viewRef }: {
 
   return (
     <div className="save-warning" id="save-warning">
-      <span className="failure"><span aria-hidden="true">⚠ </span>Unsaved changes</span>
-      <span className="save-warning-hint">Could not save in browser. Press Ctrl+S or try again.</span>
+      <span className="failure"><span aria-hidden="true">⚠ </span>{t('save.unsaved')}</span>
+      <span className="save-warning-hint">{t('save.hint')}</span>
       <button ref={retryBtnRef} className="plain save-retry-btn" id="retry-save-btn" type="button"
         onClick={onRetry}>
-        Try again
+        {t('save.retry')}
       </button>
     </div>
   );
@@ -98,9 +99,9 @@ export function AppShell() {
       )}
       <main className="workspace" id="workspace">
         <FilesPane onAction={setAction} onCode={() => setView('Code')} />
-        <div className="splitter" id="splitter-left" role="separator" aria-label="Resize files" aria-orientation="vertical" tabIndex={0}></div>
+        <div className="splitter" id="splitter-left" role="separator" aria-label={t('pane.resizeFiles')} aria-orientation="vertical" tabIndex={0}></div>
         <EditorPane />
-        <div className="splitter" id="splitter-right" role="separator" aria-label="Resize PDF" aria-orientation="vertical" tabIndex={0}></div>
+        <div className="splitter" id="splitter-right" role="separator" aria-label={t('pane.resizePdf')} aria-orientation="vertical" tabIndex={0}></div>
         <PreviewPane />
       </main>
       <TemplateModal />

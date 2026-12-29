@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
+import { say, t } from '../i18n';
 import { findPercentCuts } from '../latex';
 import { AssetViewer } from './AssetViewer';
 import { useEditorState, useStore } from './useStore';
@@ -24,8 +25,7 @@ export function EditorPane() {
   const isBinary = activeFile?.kind === 'binary';
   const percentCuts = useMemo(
     () => (project?.files ?? []).flatMap((file) => file.path.toLowerCase().endsWith('.tex')
-      ? findPercentCuts(file.text ?? '').map((line) =>
-        `${file.path === project?.mainFile ? '' : `${file.path}: `}Text after % on line ${line} will not appear. Write \\% instead.`)
+      ? findPercentCuts(file.text ?? '').map((line) => ({ line, prefix: file.path === project?.mainFile ? '' : `${file.path}: ` }))
       : []),
     [project?.files, project?.mainFile],
   );
@@ -58,9 +58,9 @@ export function EditorPane() {
   return (
     <section className="pane pane-editor" id="pane-editor">
       <div className="editor-header">
-        <span id="active-file-label">{state.activeFilePath ?? 'Editor'}</span>
+        <span id="active-file-label">{state.activeFilePath ?? t('editor.fallback')}</span>
         <span className="sr-only" id="editor-hint">
-          {state.saveError ? 'Unsaved changes · Ctrl+S to retry' : 'Saved locally in browser · Ctrl+S to compile'}
+          {state.saveError ? t('editor.unsaved') : t('editor.saved')}
         </span>
       </div>
       <div
@@ -72,12 +72,12 @@ export function EditorPane() {
         {isBinary && activeFile ? <AssetViewer file={activeFile} /> : null}
       </div>
       <p className="page-warning" id="percent-warning" hidden={!percentCuts.length}>
-        <span aria-hidden="true">⚠ </span>{percentCuts[0]}
-        {percentCuts.length > 1 && ` (${percentCuts.length - 1} more)`}
+        <span aria-hidden="true">⚠ </span>{percentCuts[0] && percentCuts[0].prefix + t('editor.percentCut', { line: percentCuts[0].line })}
+        {percentCuts.length > 1 && ` ${t('editor.more', { count: percentCuts.length - 1 })}`}
       </p>
       <div id="error-panel" ref={errorPanelRef}></div>
       {logDetails && createPortal(
-        <span id="compile-meta">{(state.compileProblem ?? state.shownPdf)?.details}</span>,
+        <span id="compile-meta">{say((state.compileProblem ?? state.shownPdf)?.details ?? '')}</span>,
         logDetails,
       )}
     </section>

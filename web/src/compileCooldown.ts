@@ -1,3 +1,5 @@
+import { t } from './i18n.ts';
+
 export const DEFAULT_RETRY_AFTER_SEC = 5;
 
 export interface CooldownTimerHost {
@@ -105,10 +107,10 @@ export class CompileCooldown {
   }
 
   formatRecompileLabel(compiling: boolean): string {
-    if (compiling) return 'Compiling...';
+    if (compiling) return t('bar.compiling');
     const sec = this.remainingSeconds();
-    if (sec > 0) return `Retry in ${sec}s`;
-    return 'Recompile';
+    if (sec > 0) return t('bar.retryIn', { seconds: sec });
+    return t('bar.compile');
   }
 
   handleErrorResponse(
