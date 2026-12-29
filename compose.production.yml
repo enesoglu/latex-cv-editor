@@ -1,6 +1,6 @@
 services:
   worker:
-    image: ghcr.io/enesoglu/latex-cv-editor-worker:${IMAGE_TAG:-latest}
+    image: ghcr.io/enesoglu/latex-cv-editor-worker:${IMAGE_TAG:-latest}${WORKER_DIGEST:+@${WORKER_DIGEST}}
     restart: unless-stopped
     env_file:
       - path: /etc/latex-cv-editor/app.env
@@ -27,7 +27,7 @@ services:
       start_period: 5s
 
   api:
-    image: ghcr.io/enesoglu/latex-cv-editor-api:${IMAGE_TAG:-latest}
+    image: ghcr.io/enesoglu/latex-cv-editor-api:${IMAGE_TAG:-latest}${API_DIGEST:+@${API_DIGEST}}
     restart: unless-stopped
     env_file:
       - path: /etc/latex-cv-editor/app.env

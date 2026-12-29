@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Deploys one published commit of latex-cv-editor and rolls back if it is unhealthy.
+# Installed by hand as /usr/local/sbin/cv-deploy (root:root 0755); see OPERATIONS.md.
+# Merging a change to this file does not update the server.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+umask 077
+
+[[ $# -eq 1 && "$1" =~ ^[0-9a-f]{40}$ ]] || {
+  echo 'Usage: cv-deploy <full 40-character commit SHA>' >&2
+  exit 2
+}
+sha=$1
+image_base=ghcr.io/enesoglu/latex-cv-editor
+log_file=/var/log/cv-deploy.log
+cd /opt/latex-cv-editor
+
+exec 9>/run/cv-deploy.lock
+flock -n 9 || { echo 'Another deploy is running.' >&2; exit 75; }
+
+# A dropped SSH connection must not stop the script between the switch and the rollback.
+trap '' HUP PIPE
+
+# The caller's output ends up in public CI logs, so command output goes only to the log file.
+say() {
+  printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >>"$log_file"
+  printf '%s\n' "$*" 2>/dev/null || true
+}
+die() { say "ERROR: $*"; exit 1; }
+compose() { docker compose -f compose.production.yml "$@" >>"$log_file" 2>&1; }
+
+# Pulls the image for this commit and prints the digest the registry reported.
+pull_digest() {
+  local output digest
+  output=$(docker pull "$image_base-$1:$sha" 2>&1) || { printf '%s\n' "$output" >>"$log_file"; return 1; }
+  digest=$(sed -n 's/^Digest: //p' <<<"$output")
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  printf '%s' "$digest"
+}
+
+start() { compose up -d --wait --wait-timeout 180 --pull never; }
+
+# /healthz caches a failure for 60 seconds, so keep asking for longer than that.
+healthy() {
+  local version=$1 body deadline=$((SECONDS + 90))
+  while ((SECONDS < deadline)); do
+    if body=$(curl -fsS --max-time 20 "http://127.0.0.1:$port/healthz" 2>>"$log_file") &&
+      [[ "$body" == *'"status":"ok"'* ]] &&
+      [[ -z "$version" || "$body" == *"\"version\":\"$version\""* ]]; then
+      return 0
+    fi
+    sleep 5
+  done
+  return 1
+}
+
+port=$(sed -n 's/^CV_HOST_PORT=//p' .env)
+port=${port:-8094}
+previous=$(sed -n 's/^IMAGE_TAG=//p' .env)
+say "Deploying $sha (current: ${previous:-unknown})"
+
+(($(df --output=avail -k /var/lib/docker | tail -n 1) > 5 * 1024 * 1024)) || die 'Less than 5 GiB of free disk space.'
+api_digest=$(pull_digest api) || die 'Could not pull the api image for this commit.'
+worker_digest=$(pull_digest worker) || die 'Could not pull the worker image for this commit.'
+
+# The compose file is root's to change. Refuse an image that was built for a different one.
+expected=$(docker image inspect --format '{{index .Config.Labels "com.enesoglu.cv.compose-sha256"}}' "$image_base-api@$api_digest")
+installed=$(sha256sum compose.production.yml | cut -d ' ' -f 1)
+[[ "$expected" == "$installed" ]] || die 'compose.production.yml on the server differs from this commit. Install it by hand first; see OPERATIONS.md.'
+
+{
+  grep -vE '^(IMAGE_TAG|API_DIGEST|WORKER_DIGEST)=' .env || true
+  printf 'IMAGE_TAG=%s\nAPI_DIGEST=%s\nWORKER_DIGEST=%s\n' "$sha" "$api_digest" "$worker_digest"
+} >.env.new
+chmod --reference=.env .env.new
+compose --env-file .env.new config --quiet || die 'Compose configuration is invalid.'
+
+backup=.env.bak-$(date -u +%Y%m%dT%H%M%SZ)-before-${sha:0:7}
+cp -p .env "$backup"
+mv -f .env.new .env
+
+if start && healthy "$sha"; then
+  say "Deployed $sha (api $api_digest, worker $worker_digest)"
+  exit 0
+fi
+
+say "ERROR: $sha is not healthy; rolling back to ${previous:-the previous settings}."
+compose logs --no-color --tail 50 || true
+cp -p "$backup" .env.new
+mv -f .env.new .env
+if start && healthy ''; then
+  say "Rolled back to ${previous:-the previous settings}. Details: $log_file"
+  exit 1
+fi
+say "ERROR: ROLLBACK FAILED. The site may be down. Details: $log_file"
+exit 3
