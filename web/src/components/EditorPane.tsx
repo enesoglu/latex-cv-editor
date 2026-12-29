@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
+import { findPercentCuts } from '../latex';
 import { AssetViewer } from './AssetViewer';
 import { useEditorState, useStore } from './useStore';
 
@@ -21,6 +22,13 @@ export function EditorPane() {
   const project = state.activeProject;
   const activeFile = project?.files.find((f) => f.path === state.activeFilePath);
   const isBinary = activeFile?.kind === 'binary';
+  const percentCuts = useMemo(
+    () => (project?.files ?? []).flatMap((file) => file.path.toLowerCase().endsWith('.tex')
+      ? findPercentCuts(file.text ?? '').map((line) =>
+        `${file.path === project?.mainFile ? '' : `${file.path}: `}Text after % on line ${line} will not appear. Write \\% instead.`)
+      : []),
+    [project?.files, project?.mainFile],
+  );
 
   useEffect(() => {
     const editor = new LatexEditor({
@@ -38,7 +46,7 @@ export function EditorPane() {
   useEffect(() => {
     const panel = new ErrorPanel({
       rootEl: errorPanelRef.current!,
-      onJumpToLine: (line) => store.jumpToLine(line),
+      onJumpToLine: (line, file) => store.jumpToLine(line, file),
     });
     store.views.errors = panel;
     setLogDetails(panel.logDetails);
@@ -63,6 +71,10 @@ export function EditorPane() {
       <div className={isBinary ? 'asset-viewer' : 'asset-viewer hidden'} id="asset-viewer">
         {isBinary && activeFile ? <AssetViewer file={activeFile} /> : null}
       </div>
+      <p className="page-warning" id="percent-warning" hidden={!percentCuts.length}>
+        <span aria-hidden="true">⚠ </span>{percentCuts[0]}
+        {percentCuts.length > 1 && ` (${percentCuts.length - 1} more)`}
+      </p>
       <div id="error-panel" ref={errorPanelRef}></div>
       {logDetails && createPortal(
         <span id="compile-meta">{(state.compileProblem ?? state.shownPdf)?.details}</span>,

@@ -58,6 +58,13 @@ export function patchProject(
   return { ...project, ...patch, updatedAt: Date.now() };
 }
 
+/** Whether `project` changed since `source`, the state of it that a PDF was compiled from. */
+export function isOutdated(source: ProjectRecord, project: ProjectRecord): boolean {
+  return source.files !== project.files
+    || source.engine !== project.engine
+    || source.mainFile !== project.mainFile;
+}
+
 export function withFile(
   project: ProjectRecord,
   path: string,

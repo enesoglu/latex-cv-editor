@@ -1,6 +1,7 @@
 import { fetchTemplates, type TemplateInfo } from '../api';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
+import { detectEngine } from '../latex';
 import { PdfPreview } from '../pdfPreview';
 import {
   adoptProject,
@@ -631,7 +632,7 @@ export class EditorStore {
       const proj: ProjectRecord = {
         id: createProjectId(),
         name: baseTitle,
-        engine: 'pdflatex',
+        engine: detectEngine(imported.files.find((f) => f.path === imported.mainFile)?.text ?? ''),
         mainFile: imported.mainFile,
         updatedAt: Date.now(),
         files: imported.files,
@@ -652,7 +653,7 @@ export class EditorStore {
       const proj: ProjectRecord = {
         id: createProjectId(),
         name: baseTitle,
-        engine: 'pdflatex',
+        engine: detectEngine(text),
         mainFile,
         updatedAt: now,
         files: [
@@ -730,10 +731,12 @@ export class EditorStore {
     });
   }
 
-  jumpToLine(line: number): void {
-    if (this.state.activeProject && this.state.activeFilePath !== this.state.activeProject.mainFile) {
-      this.selectFile(this.state.activeProject.mainFile);
-      this.focusEditor(line);
+  jumpToLine(line: number, file = this.state.activeProject?.mainFile): void {
+    if (!file) return;
+    if (this.state.activeFilePath !== file) {
+      this.selectFile(file);
+      // The file may be gone since the compile.
+      if (this.state.activeFilePath === file) this.focusEditor(line);
     } else {
       this.views.editor?.jumpToLine(line);
     }

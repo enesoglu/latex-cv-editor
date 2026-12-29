@@ -2,6 +2,7 @@ package logparse
 
 import (
 	"os"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,8 +12,7 @@ import (
 
 var (
 	reOutputPages   = regexp.MustCompile(`Output written on .+?\((\d+)\s+page`)
-	reLineNum       = regexp.MustCompile(`^l\.(\d+)\b`)
-	reFileLineError = regexp.MustCompile(`^([^:\s][^:]*\.tex):(\d+):\s+(.+)$`)
+	reFileLineError = regexp.MustCompile(`^(\.?/[^:]+):(\d+):\s+(.+)$`)
 	rePDFPageObj    = regexp.MustCompile(`/Type\s*/Page(?:\b|[^s])`)
 )
 
@@ -50,54 +50,45 @@ func NeedsRerun(logText string) bool {
 		strings.Contains(lower, "there were undefined references")
 }
 
-// ParseErrors extracts TeX `! ...` errors with their `l.<line>` line numbers
-// and `file.tex:line: message` errors.
+// ParseErrors extracts errors from the log of an engine run with -file-line-error:
+// `file:line: message`, or `! message` when TeX has no file to name. Only an error
+// in a project source file keeps its line. "Emergency stop" and "Fatal error
+// occurred" only follow from other errors, so they are left out when there are any.
 func ParseErrors(logText string) []protocol.CompileError {
-	normalized := strings.ReplaceAll(logText, "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-
 	errs := make([]protocol.CompileError, 0)
-	seen := make(map[string]struct{})
+	var followUps []protocol.CompileError
+	seen := make(map[protocol.CompileError]struct{})
 
-	for i := 0; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(trimmed, "! ") {
-			msg := strings.TrimSpace(strings.TrimPrefix(trimmed, "! "))
-			lineNum := 0
-			for j := i + 1; j < len(lines) && j <= i+25; j++ {
-				next := strings.TrimSpace(lines[j])
-				if strings.HasPrefix(next, "! ") {
-					break
-				}
-				if m := reLineNum.FindStringSubmatch(next); m != nil {
-					if n, err := strconv.Atoi(m[1]); err == nil {
-						lineNum = n
-						break
-					}
-				}
+	for _, line := range strings.Split(logText, "\n") {
+		line = strings.TrimSpace(line)
+		var e protocol.CompileError
+		if msg, ok := strings.CutPrefix(line, "! "); ok {
+			e.Message = strings.TrimSpace(msg)
+		} else if m := reFileLineError.FindStringSubmatch(line); m != nil {
+			e.Message = m[3]
+			// TeX prints project files relative to the job directory and its own files as absolute paths.
+			if file, ok := strings.CutPrefix(m[1], "./"); ok && protocol.IsTextExtension(path.Ext(file)) {
+				e.File = file
+				e.Line, _ = strconv.Atoi(m[2])
 			}
-			key := strconv.Itoa(lineNum) + ":" + msg
-			if _, ok := seen[key]; !ok {
-				seen[key] = struct{}{}
-				errs = append(errs, protocol.CompileError{Line: lineNum, Message: msg})
-			}
+		} else {
 			continue
 		}
 
-		if m := reFileLineError.FindStringSubmatch(trimmed); m != nil {
-			lineNum, err := strconv.Atoi(m[2])
-			if err != nil {
-				lineNum = 0
-			}
-			msg := strings.TrimSpace(m[3])
-			key := strconv.Itoa(lineNum) + ":" + msg
-			if _, ok := seen[key]; !ok {
-				seen[key] = struct{}{}
-				errs = append(errs, protocol.CompileError{Line: lineNum, Message: msg})
-			}
+		if _, ok := seen[e]; ok {
+			continue
+		}
+		seen[e] = struct{}{}
+		if strings.HasPrefix(e.Message, "Emergency stop") || strings.HasPrefix(e.Message, "==> Fatal error occurred") {
+			followUps = append(followUps, e)
+		} else {
+			errs = append(errs, e)
 		}
 	}
 
+	if len(errs) == 0 && len(followUps) > 0 {
+		return followUps[:1]
+	}
 	return errs
 }
 

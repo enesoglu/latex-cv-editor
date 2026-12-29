@@ -210,7 +210,7 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	logText := readCappedFile(logPath, r.cfg.MaxLogBytes)
 	if logText == "" {
 		logText = strings.TrimSpace(combinedOutput.String())
-	} else if combinedOutput.Len() > 0 && !strings.Contains(logText, "!") && lastExitCode != 0 {
+	} else if combinedOutput.Len() > 0 && len(logparse.ParseErrors(logText)) == 0 && lastExitCode != 0 {
 		logText = logText + "\n" + strings.TrimSpace(combinedOutput.String())
 	}
 	logText = truncateToMaxBytes(logText, r.cfg.MaxLogBytes)
@@ -337,6 +337,7 @@ func (r *Runner) runPass(
 ) ([]byte, int, int64, int64, bool, error) {
 	texArgs := []string{
 		"-interaction=nonstopmode",
+		"-file-line-error",
 		"-no-shell-escape",
 	}
 	if mainSubdir != "." && mainSubdir != "" {

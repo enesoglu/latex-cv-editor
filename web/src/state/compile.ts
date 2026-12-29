@@ -111,7 +111,7 @@ export class CompileController {
         const res = await compileProject(current);
         if (!isCurrent()) continue;
 
-        this.applyResult(res);
+        this.applyResult(res, current.mainFile);
 
         if (res.pdfBase64 && store.views.preview) {
           try {
@@ -182,7 +182,7 @@ export class CompileController {
     this.store.set({ hasLog: true, compileProblem: { message: problem } });
   }
 
-  private applyResult(res: CompileResult): void {
+  private applyResult(res: CompileResult, mainFile: string): void {
     const store = this.store;
 
     store.set({
@@ -204,7 +204,7 @@ export class CompileController {
       );
     }
 
-    store.views.errors?.updateFromCompile(res, Boolean(store.state.shownPdf));
+    store.views.errors?.updateFromCompile(res, Boolean(store.state.shownPdf), mainFile);
     store.set({ hasLog: store.views.errors?.hasLog() ?? false });
   }
 }
