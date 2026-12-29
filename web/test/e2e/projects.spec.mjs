@@ -2,14 +2,19 @@ import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, test } from '@playwright/test';
 import {
+  dbActiveId,
+  dbProject,
   editName,
   menuClick,
   editorText,
   fileItem,
   fileList,
   openApp,
+  readDb,
   status,
   statusSeen,
+  statuses,
+  waitForDb,
 } from './helpers.mjs';
 import { byteLength, CLASSIC_TEX, fmtBytes, MAIN_TEX, pngBytes, TEMPLATES, zipBytes } from './fixtures.mjs';
 
@@ -23,6 +28,17 @@ const IMPORT_MAIN_TEX = [
   '\\documentclass{article}',
   '\\begin{document}',
   'Imported zip CV.',
+  '\\end{document}',
+  '',
+].join('\n');
+
+const FONTSPEC_TEX = [
+  '\\documentclass[11pt,a4paper]{article}',
+  '\\usepackage{fontspec}',
+  '\\setmainfont{Noto Sans}',
+  '\\begin{document}',
+  '\\section*{Elif Kaya}',
+  'ğ ş ı İ ç ö ü Ğ Ş Ç Ö Ü',
   '\\end{document}',
   '',
 ].join('\n');
@@ -163,6 +179,94 @@ test.describe('project actions', () => {
 
     await page.reload();
     await expect(page.locator('#engine-select')).toHaveValue('xelatex');
+  });
+
+  test('follows the engine the main file needs, and keeps a hand-picked one', async ({ page }) => {
+    const api = await openApp(page);
+
+    await page.locator('.cm-content').fill(FONTSPEC_TEX);
+    await statusSeen(page, 'Switched engine to xelatex');
+    await expect(page.locator('#engine-select')).toHaveValue('xelatex');
+
+    await page.locator('#recompile-btn').click();
+    await expect(status(page)).toHaveText('Compiled main.tex successfully');
+    expect(api.requests.at(-1).manifest.engine).toBe('xelatex');
+
+    await page.reload();
+    await expect(page.locator('#engine-select')).toHaveValue('xelatex');
+
+    // A hand-picked engine survives an ordinary edit of code that needs it not.
+    await page.locator('#project-menu-trigger').click();
+    await page.selectOption('#engine-select', 'pdflatex');
+    await expect(status(page)).toHaveText('Switched engine to pdflatex');
+    const noticesFrom = (await statuses(page)).length;
+
+    await page.locator('.cm-content').click();
+    await page.keyboard.insertText('% ordinary edit\n');
+    await page.locator('#recompile-btn').click();
+    await expect(status(page)).toHaveText('Compiled main.tex successfully');
+    await expect(page.locator('#engine-select')).toHaveValue('pdflatex');
+    expect(api.requests.at(-1).manifest.engine).toBe('pdflatex');
+    expect((await statuses(page)).slice(noticesFrom).some((s) => s.includes('Switched engine to'))).toBe(false);
+  });
+
+  test('combines the set-main confirmation with an engine switch', async ({ page }) => {
+    const api = await openApp(page);
+
+    await editName(page, 'file', 'new-file-btn', 'alt.tex');
+    await expect(page.locator('.cm-content')).toContainText('% alt.tex');
+    await page.locator('.cm-content').fill(FONTSPEC_TEX);
+    await menuClick(page, 'file-actions', 'set-main-btn');
+    await expect(status(page)).toHaveText('Set alt.tex as main entry file. Switched engine to xelatex');
+
+    await page.locator('#recompile-btn').click();
+    await expect(status(page)).toHaveText('Compiled alt.tex successfully');
+    expect(api.requests.at(-1).manifest.engine).toBe('xelatex');
+  });
+
+  test('an autosave does not replace the engine notice', async ({ page }) => {
+    await openApp(page);
+
+    await page.locator('.cm-content').fill(FONTSPEC_TEX);
+    await statusSeen(page, 'Switched engine to xelatex');
+    // The 250 ms autosave has written the project by now; the notice survives it.
+    await waitForDb(page, (db) => dbProject(db, dbActiveId(db))?.engine === 'xelatex');
+    await page.waitForTimeout(300);
+    await expect(status(page)).toHaveText('Switched engine to xelatex');
+    expect((await statuses(page)).some((s) => s === 'Saved locally')).toBe(false);
+  });
+
+  test('a late upload switches its own project without a notice in the open one', async ({ page }) => {
+    await openApp(page);
+    const projectA = dbActiveId(await readDb(page));
+
+    // A second project to open while the upload is still being read.
+    await menuClick(page, 'project', 'new-project-btn');
+    await page.locator('#new-project-name').fill('Second CV');
+    await page.locator('.template-card', { hasText: 'Classic CV' }).click();
+    await page.getByRole('button', { name: 'Create CV' }).click();
+    await expect(status(page)).toHaveText('Compiled cv.tex successfully');
+    await page.selectOption('#project-select', { label: 'Modern CV' });
+    await expect(status(page)).toHaveText('Compiled main.tex successfully');
+
+    // Reads of uploaded files take a moment, long enough to switch projects.
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = function () {
+        return new Promise((resolve) => window.setTimeout(() => void read.call(this).then(resolve), 1500));
+      };
+    });
+    const noticesFrom = (await statuses(page)).length;
+    await page.setInputFiles('#asset-upload-input', {
+      name: 'main.tex',
+      mimeType: 'text/x-tex',
+      buffer: Buffer.from(FONTSPEC_TEX, 'utf8'),
+    });
+
+    // The upload lands in the first project while the second one is open.
+    await page.selectOption('#project-select', { label: 'Second CV' });
+    await waitForDb(page, (db) => dbProject(db, projectA)?.engine === 'xelatex');
+    expect((await statuses(page)).slice(noticesFrom).some((s) => s.includes('Switched engine'))).toBe(false);
   });
 
   test('imports a zip archive as a new project, unwrapping its root folder', async ({ page }) => {

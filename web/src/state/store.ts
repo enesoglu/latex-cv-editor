@@ -1,7 +1,7 @@
 import { fetchTemplates, type TemplateInfo } from '../api';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
-import { detectEngine } from '../latex';
+import { detectEngine, withFollowedEngine } from '../latex';
 import { PdfPreview } from '../pdfPreview';
 import {
   adoptProject,
@@ -132,6 +132,9 @@ export class EditorStore {
   private stale = new Set<string>();
   private unlisten: (() => void) | null = null;
   private noticeTimer: number | null = null;
+  /** The live notice of an engine switch that is still showing; the autosave's
+      "Saved locally" confirmation must not replace it. */
+  private engineNoticeId: number | null = null;
   private announceSave = new Set<string>();
 
   readonly views: EditorViews = { editor: null, preview: null, errors: null };
@@ -296,7 +299,17 @@ export class EditorStore {
       : [project, ...projects];
   }
 
-  private updateProject(project: ProjectRecord, patch: Partial<EditorState> = {}, select?: ProjectFile): void {
+  /**
+   * Applies `project` and answers the engine the code now needs when that need
+   * changed against the state (pasting, typing, an upload that replaces the
+   * main file, another main file chosen); null otherwise. The caller
+   * confirms, so an operation confirmation and the switch become one notice.
+   */
+  private updateProject(project: ProjectRecord, patch: Partial<EditorState> = {}, select?: ProjectFile): LatexEngine | null {
+    // The engine follows the code: only a changed main file can change the need.
+    const followed = withFollowedEngine(this.state.projects.find((p) => p.id === project.id), project);
+    const switched = followed === project ? null : followed.engine;
+    if (switched) project = followed;
     this.dirty.set(project.id, project);
     if (select) this.loadDocument(select);
     this.set({
@@ -307,6 +320,7 @@ export class EditorStore {
       ...(select && { activeFilePath: select.path }),
     });
     if (select?.kind === 'text') this.focusEditor();
+    return switched;
   }
 
   private cancelSaveTimer(id: string): void {
@@ -361,7 +375,9 @@ export class EditorStore {
           const shouldConfirm = !this.dirty.has(id) && this.announceSave.delete(id);
           const confirmSaved = this.mounted && shouldConfirm && (hadSaveError || this.state.activeProject?.id === id);
           this.publishSaveError();
-          if (confirmSaved) this.confirm('Saved locally');
+          // An engine switch that is still showing keeps its notice.
+          const engineNoticeShowing = this.state.liveNoticeId !== null && this.state.liveNoticeId === this.engineNoticeId;
+          if (confirmSaved && !engineNoticeShowing) this.confirm('Saved locally');
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           this.saveErrors.set(id, `Could not save "${project.name}": ${msg}. Changes kept in this tab; retry with Ctrl+S.`);
@@ -754,7 +770,11 @@ export class EditorStore {
     if (!file || file.kind !== 'text') return;
 
     const updated = withFile(proj, path, { text: content, size: fileByteLength(content) });
-    this.updateProject(updated);
+    const switched = this.updateProject(updated);
+    if (switched) {
+      this.confirm(`Switched engine to ${switched}`, 'neutral');
+      this.engineNoticeId = this.state.liveNoticeId;
+    }
     this.announceSave.add(updated.id);
     this.scheduleSave(updated.id);
   }
@@ -834,8 +854,9 @@ export class EditorStore {
     }
     if (proj.mainFile === path) return;
     const updated = { ...proj, mainFile: path, updatedAt: Date.now() };
-    this.updateProject(updated);
-    this.confirm(`Set ${path} as main entry file`, 'ok');
+    const switched = this.updateProject(updated);
+    this.confirm(`Set ${path} as main entry file${switched ? `. Switched engine to ${switched}` : ''}`, 'ok');
+    if (switched) this.engineNoticeId = this.state.liveNoticeId;
     await this.flushProject(proj.id, true);
   }
 
@@ -854,8 +875,13 @@ export class EditorStore {
       }
       if (proj.mainFile === path) mainFile = fallbackTex.path;
     }
-    this.updateProject({ ...withFiles(proj, remaining), mainFile }, {}, remaining.find((f) => f.path === mainFile));
-    this.confirm(`Deleted ${path}`, 'ok');
+    const switched = this.updateProject(
+      { ...withFiles(proj, remaining), mainFile },
+      {},
+      remaining.find((f) => f.path === mainFile),
+    );
+    this.confirm(`Deleted ${path}${switched ? `. Switched engine to ${switched}` : ''}`, 'ok');
+    if (switched) this.engineNoticeId = this.state.liveNoticeId;
     await this.flushProject(proj.id, true);
   }
 
@@ -942,14 +968,21 @@ export class EditorStore {
     if (lastAdded) {
       const updated = withFiles(current, files);
       if (stillSelected()) {
-        this.updateProject(updated, {}, lastAdded);
-        this.confirm(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok', uploadError);
+        const switched = this.updateProject(updated, {}, lastAdded);
+        this.confirm(
+          `Added ${added} file${added === 1 ? '' : 's'} to project${switched ? `. Switched engine to ${switched}` : ''}`,
+          'ok',
+          uploadError,
+        );
+        if (switched) this.engineNoticeId = this.state.liveNoticeId;
       } else {
         if (this.state.activeProject?.id === current.id) {
           const path = this.state.activeFilePath;
           const replacement = files.find((f) => f.path === path);
           if (replacement !== current.files.find((f) => f.path === path)) this.loadDocument(replacement);
         }
+        // The upload lands in a project that is no longer open: its engine
+        // follows its code, but no engine notice shows in the other project.
         this.updateProject(updated);
       }
       await this.flushProject(proj.id, true);
