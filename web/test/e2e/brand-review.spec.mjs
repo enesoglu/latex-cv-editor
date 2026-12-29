@@ -26,12 +26,14 @@ reliable back end systems.
   \item Command line backup tool`;
 
 const templates = [
-  ['minimal-ats', 'Minimal ATS Resume'],
-  ['moderncv-classic', 'ModernCV Classic'],
-  ['academic-cv', 'Academic & Research'],
-  ['unicode-xelatex', 'Unicode Multilingual'],
+  ['minimal-ats', 'Simple'],
+  ['turkce-ozgecmis', 'Türkçe Özgeçmiş'],
+  ['first-job', 'First Job'],
+  ['professional', 'Professional'],
+  ['sidebar', 'Two Columns'],
+  ['academic-cv', 'Academic'],
 ].map(([id, name]) => ({
-  id, name, description: '', defaultEngine: id === 'unicode-xelatex' ? 'xelatex' : 'pdflatex',
+  id, name, description: '', defaultEngine: 'pdflatex',
   mainFile: 'main.tex',
   files: [{ path: 'main.tex', content: source }, { path: 'sections/skills.tex', content: '% Skills' }],
 }));
