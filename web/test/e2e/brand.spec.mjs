@@ -602,14 +602,15 @@ test('clears a previous project notice when opening another project', async ({ p
   await expect(page.locator('.bar-status')).toHaveAttribute('data-notice', 'false');
 });
 
-test('template cards name their engine in quiet text and phone menu shows zoom level', async ({ page }) => {
+test('template cards leave the engine out and phone menu shows zoom level', async ({ page }) => {
   await openApp(page);
   await menuClick(page, 'project', 'new-project-btn');
   const cards = page.locator('.template-card');
-  await expect(cards.nth(0).locator('.template-engine')).toBeVisible();
-  await expect(cards.nth(0).locator('.template-engine')).toHaveText('pdfLaTeX');
-  await expect(cards.nth(1).locator('.template-engine')).toBeVisible();
-  await expect(cards.nth(1).locator('.template-engine')).toHaveText('XeLaTeX');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0)).toBeVisible();
+  await expect(cards.nth(0)).not.toContainText(/LaTeX/i);
+  await expect(cards.nth(1)).toBeVisible();
+  await expect(cards.nth(1)).not.toContainText(/LaTeX/i);
   await page.keyboard.press('Escape');
 
   await page.setViewportSize({ width: 390, height: 844 });

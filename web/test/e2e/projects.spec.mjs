@@ -42,7 +42,42 @@ test.describe('templates', () => {
     const cards = page.locator('.template-card');
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText('Minimal ATS Resume');
-    await expect(cards.first()).toContainText('One column, easy to scan');
+    await expect(cards.first()).toContainText('Clean single-page engineering resume (offline fallback).');
+    await expect(cards.first().locator('.template-sketch')).toBeVisible();
+    await expect(page.locator('.template-badge')).toHaveCount(0);
+  });
+
+  test('shows previews, recommends only Simple and falls back to a sketch', async ({ page }) => {
+    const manifest = JSON.parse(readFileSync(new URL('../../../templates/manifest.json', import.meta.url), 'utf8'));
+    const templates = manifest.map((entry) => ({ ...entry, files: [{ path: 'main.tex', content: MAIN_TEX }] }));
+    await page.route('**/templates/sidebar.webp', (route) => route.fulfill({ status: 404, body: '' }));
+    await openApp(page, {
+      templates,
+      loaded: 'Loaded project "Simple"',
+      settle: 'Compiled main.tex successfully',
+    });
+    await menuClick(page, 'project', 'new-project-btn');
+
+    const cards = page.locator('.template-card');
+    await expect(cards).toHaveCount(6);
+    await expect(page.getByRole('radio', { name: /^Simple Recommended One column of real text\./ })).toBeChecked();
+    await expect(page.locator('.template-badge')).toHaveCount(1);
+    await expect(cards.first().locator('.template-badge')).toBeVisible();
+
+    for (const [index, { id }] of templates.entries()) {
+      const card = cards.nth(index);
+      await card.scrollIntoViewIfNeeded();
+      if (id === 'sidebar') {
+        await expect(card.locator('.template-sketch')).toBeVisible();
+        await expect(card.locator('img')).toHaveCount(0);
+      } else {
+        await expect(card.locator('img')).toHaveAttribute('alt', '');
+        await expect(card.locator('img')).toHaveAttribute('loading', 'lazy');
+        await expect.poll(() => card.locator('img').evaluate((img) => img.naturalWidth)).toBe(640);
+      }
+      const box = await card.locator('.template-preview').boundingBox();
+      expect(box.width / box.height).toBeCloseTo(640 / 905, 1);
+    }
   });
 
   test('New CV opens focused and closes via button and Escape', async ({ page }) => {

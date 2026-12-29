@@ -1,0 +1,74 @@
+% Professional CV: for people with several years of work. Dates stand in their own column.
+%
+% How to use it
+%  1. Change the words between { and }. Keep the words that start with \ as they are.
+%  2. Not needed? Leave it empty, like \github{}, or delete the whole line.
+%  3. Lines that start with a percent sign are notes for you. They are not printed.
+%  4. Want another look? Change the design word below. Your text stays the same.
+%     design: simple, graduate, professional, sidebar, formal, academic
+%     color:  black, blue, teal, green, red, purple
+
+\documentclass{article}
+\usepackage[design=professional, color=red]{cvstyle}
+\begin{document}
+
+% ---------- You ----------
+\name{Jordan Placeholder}
+\jobtitle{Finance Manager}
+\email{jordan.placeholder@example.com}
+\phone{+1 555 0142}
+\location{Rotterdam, Netherlands}
+\linkedin{linkedin.com/in/jordan-placeholder}
+\website{}
+\makeheader
+
+% ---------- Two or three sentences about you ----------
+\section{Profile}
+Finance manager with 12 years in manufacturing and retail. Leads small teams, closes the books on time and explains numbers to people who do not work in finance.
+
+% ---------- Jobs, newest first ----------
+% \entry{Job title}{Company}{City}{Dates}
+\section{Experience}
+
+\entry{Finance Manager}{Example Foods B.V.}{Rotterdam}{2021 – Present}
+\begin{itemize}
+  \item Lead a team of six and report monthly to the board of a €90 million company.
+  \item Cut the month-end closing from 12 to 5 working days.
+  \item Renegotiated three supplier contracts, saving 8% a year.
+\end{itemize}
+
+\entry{Senior Accountant}{Sample Retail Group}{Utrecht}{2017 – 2021}
+\begin{itemize}
+  \item Prepared yearly accounts for 40 shops in two countries.
+  \item Guided the move to a new accounting system, finished two weeks early.
+  \item Mentored three junior accountants, two of whom were promoted.
+\end{itemize}
+
+\entry{Accountant}{Placeholder Partners}{Utrecht}{2014 – 2017}
+\begin{itemize}
+  \item Kept the books of 25 small businesses and prepared their tax returns.
+\end{itemize}
+
+% ---------- Schools, newest first ----------
+% \entry{Degree}{School}{City}{Dates}
+\section{Education}
+
+\entry{M.Sc. in Finance}{Example University}{Rotterdam}{2012 – 2014}
+\entry{B.Sc. in Economics}{Sample University}{Utrecht}{2009 – 2012}
+
+% ---------- Short lists ----------
+% \detail{Heading}{Text}
+\begin{sidebar}
+\section{Skills}
+\detail{Finance}{Budgeting, IFRS, cash flow planning, internal audit}
+\detail{Software}{SAP, Excel, Power BI}
+
+\section{Languages}
+\detail{Dutch}{Native}
+\detail{English}{Fluent (C1)}
+
+\section{Certificates}
+\detail{Certified Management Accountant}{2019}
+\end{sidebar}
+
+\end{document}

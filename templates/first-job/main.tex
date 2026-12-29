@@ -1,0 +1,81 @@
+% First job CV: for students and new graduates. School and projects come first.
+%
+% How to use it
+%  1. Change the words between { and }. Keep the words that start with \ as they are.
+%  2. Not needed? Leave it empty, like \github{}, or delete the whole line.
+%  3. Lines that start with a percent sign are notes for you. They are not printed.
+%  4. Want another look? Change the design word below. Your text stays the same.
+%     design: simple, graduate, professional, sidebar, formal, academic
+%     color:  black, blue, teal, green, red, purple
+
+\documentclass{article}
+\usepackage[design=graduate, color=teal]{cvstyle}
+\begin{document}
+
+% ---------- You ----------
+\name{Mina Example}
+\jobtitle{Industrial Engineering Graduate}
+\email{mina.example@example.com}
+\phone{+1 555 0100}
+\location{Izmir, Türkiye}
+\linkedin{linkedin.com/in/mina-example}
+\website{}
+\makeheader
+
+% ---------- What you are looking for, in two sentences ----------
+\section{Profile}
+New graduate who enjoys turning messy data into clear plans. Looking for a first role in production planning or supply chain.
+
+% ---------- Schools, newest first ----------
+% \entry{Degree}{School}{City}{Dates}
+\section{Education}
+
+\entry{B.Sc. in Industrial Engineering}{Example University}{Izmir}{2022 – 2026}
+\begin{itemize}
+  \item Grade average: 3.4 out of 4. Courses: production planning, statistics, quality control.
+\end{itemize}
+
+% ---------- School, club or personal projects ----------
+% \entry{Project}{Where you did it}{City}{Dates}
+% Say what you did and what changed because of it.
+\section{Projects}
+
+\entry{Shorter Waiting Times in the Student Canteen}{Final year project}{}{2026}
+\begin{itemize}
+  \item Timed 600 visitors over two weeks and tested three queue plans in Excel.
+  \item The chosen plan cut the average wait from 11 to 6 minutes.
+\end{itemize}
+
+\entry{Second-Hand Book Fair}{Engineering Students' Club}{Izmir}{2025}
+\begin{itemize}
+  \item Planned a two-day event with a team of 12. Sold 900 books for a local charity.
+\end{itemize}
+
+% ---------- Internships, part-time and summer jobs all count ----------
+% \entry{Role}{Company}{City}{Dates}
+\section{Internships and Jobs}
+
+\entry{Production Planning Intern}{Sample Textiles}{Manisa}{Summer 2025}
+\begin{itemize}
+  \item Prepared the weekly production list for 4 sewing lines.
+  \item Found 15 double stock codes and helped the team correct them.
+\end{itemize}
+
+\entry{Barista (part time)}{Placeholder Coffee}{Izmir}{2023 – 2024}
+\begin{itemize}
+  \item Worked weekends next to school, handled the till and closed the shop.
+\end{itemize}
+
+% ---------- Short lists ----------
+% \detail{Heading}{Text}
+\begin{sidebar}
+\section{Skills}
+\detail{Software}{Excel (pivot tables, Solver), Power BI, AutoCAD, basic Python}
+\detail{Languages}{Turkish (native), English (B2), German (A2)}
+
+\section{Volunteering and Interests}
+\detail{Volunteer}{Maths tutor for middle school pupils, 2024 – 2025}
+\detail{Interests}{Volleyball, film photography}
+\end{sidebar}
+
+\end{document}

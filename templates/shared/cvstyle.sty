@@ -1,0 +1,464 @@
+% cvstyle.sty
+% The look of your CV. You do not need to open or change this file.
+% Write your CV in main.tex. To change the look, change the two words in this line of main.tex:
+%
+%   \usepackage[design=simple, color=black]{cvstyle}
+%
+%   design: simple, graduate, professional, sidebar, formal, academic
+%   color:  black, blue, teal, green, red, purple, or a hex code such as 1F4E79
+%   size:   small, normal, large     (try size=small when one line falls on the next page)
+%   paper:  a4, letter
+%
+% Works with pdfLaTeX and XeLaTeX. MIT License, part of latex-cv-editor.
+
+\NeedsTeXFormat{LaTeX2e}[2022-06-01]
+\ProvidesPackage{cvstyle}[2026/12/29 v1.0 CV designs that share one set of commands]
+
+% ---------------------------------------------------------------- options
+\DeclareKeys[cvstyle]{
+  design .store = \cv@design,
+  color  .store = \cv@color,
+  colour .store = \cv@color,
+  size   .store = \cv@size,
+  paper  .store = \cv@paper,
+}
+\def\cv@design{simple}
+\def\cv@color{}
+\def\cv@size{normal}
+\def\cv@paper{a4}
+\ProcessKeyOptions[cvstyle]
+
+\RequirePackage{iftex,etoolbox,xcolor,graphicx,enumitem}
+
+\def\cv@is#1{\ifdefstring{\cv@design}{#1}}
+\newif\ifcv@known
+\@for\cv@tmp:=simple,graduate,professional,sidebar,formal,academic\do{%
+  \ifx\cv@tmp\cv@design\cv@knowntrue\fi}
+\ifcv@known\else
+  \PackageWarningNoLine{cvstyle}{There is no design "\cv@design". Using "simple"}%
+  \def\cv@design{simple}
+\fi
+
+% ---------------------------------------------------------------- colours (readable on white, WCAG AA)
+\definecolor{cv-black}{HTML}{1A1A1A}
+\definecolor{cv-blue}{HTML}{1F4E79}
+\definecolor{cv-teal}{HTML}{0F5F5C}
+\definecolor{cv-green}{HTML}{2F5D34}
+\definecolor{cv-red}{HTML}{8C2F2B}
+\definecolor{cv-purple}{HTML}{553A7A}
+\ifdefempty{\cv@color}{%
+  \def\cv@color{black}%
+  \cv@is{graduate}{\def\cv@color{teal}}{}%
+  \cv@is{professional}{\def\cv@color{red}}{}%
+  \cv@is{sidebar}{\def\cv@color{green}}{}%
+  \cv@is{formal}{\def\cv@color{blue}}{}%
+}{}
+\ifcsname\string\color@cv-\cv@color\endcsname
+  \colorlet{accent}{cv-\cv@color}
+\else
+  \begingroup
+  \edef\cv@hex{\cv@color}
+  \ExplSyntaxOn
+  \exp_args:NnV \regex_match:nnTF { \A [0-9A-Fa-f]{6} \Z } \cv@hex
+    { \definecolor{cv@try}{HTML}{\cv@hex} \global\let\cv@hexok=1 }
+    { \global\let\cv@hexok=0 }
+  \ExplSyntaxOff
+  \endgroup
+  \if\cv@hexok1
+    \definecolor{accent}{HTML}{\cv@color}
+  \else
+    \PackageWarningNoLine{cvstyle}{There is no color "\cv@color". Using black}
+    \colorlet{accent}{cv-black}
+  \fi
+\fi
+\colorlet{cvquiet}{black!68}
+\colorlet{cvtint}{accent!9!white}
+
+% ---------------------------------------------------------------- page
+\def\cv@papername{a4paper}
+\ifdefstring{\cv@paper}{letter}{\def\cv@papername{letterpaper}}{}
+\newlength\cv@hang \setlength\cv@hang{0pt}          % how far headings stick out to the left
+\newlength\cv@sidewidth \setlength\cv@sidewidth{0pt}
+\def\cv@margins{left=1.5cm,right=1.5cm,top=1.3cm,bottom=1.3cm}
+\cv@is{graduate}{\def\cv@margins{left=1.9cm,right=1.9cm,top=1.1cm,bottom=1.5cm}}{}
+\cv@is{professional}{\def\cv@margins{left=5.4cm,right=2cm,top=1.7cm,bottom=1.7cm}\setlength\cv@hang{3.6cm}}{}
+\cv@is{sidebar}{\def\cv@margins{left=1.6cm,right=7.5cm,top=1.5cm,bottom=1.5cm}\setlength\cv@sidewidth{6.6cm}}{}
+\cv@is{formal}{\def\cv@margins{left=2cm,right=2cm,top=1.5cm,bottom=1.6cm}}{}
+\cv@is{academic}{\def\cv@margins{left=2.3cm,right=2.3cm,top=1.7cm,bottom=1.7cm}}{}
+\expandafter\PassOptionsToPackage\expandafter{\cv@papername}{geometry}
+\RequirePackage[nohead,footskip=0.8cm]{geometry}
+\expandafter\geometry\expandafter{\cv@margins}
+
+% ---------------------------------------------------------------- fonts
+% Loaded by file name, so XeLaTeX does not have to search the system fonts.
+\ifPDFTeX
+  \RequirePackage{cmap}
+  \RequirePackage[T1]{fontenc}
+  \input{glyphtounicode}\pdfgentounicode=1
+  % The gap before a date is filled with spaces, so readers keep the date on the line of the job.
+  \def\cv@fill{\cleaders\hbox to .4em{\hss\pdffakespace\hss}\hfill}
+  \pdfinterwordspaceon                              % real spaces, so copied words do not stick together
+  \cv@is{simple}{\RequirePackage{lmodern}}{}
+  \cv@is{graduate}{\def\rmdefault{lato-LF}}{}
+  \cv@is{professional}{\RequirePackage{tgpagella}}{}
+  \cv@is{sidebar}{\def\rmdefault{SourceSansPro-LF}}{}
+  \cv@is{formal}{\def\rmdefault{SourceSansPro-LF}}{}
+  \cv@is{academic}{\RequirePackage{tgtermes}}{}
+  \RequirePackage[protrusion=false]{microtype}
+  % A character that pdfLaTeX cannot print is left out with a warning. It does not stop the CV.
+  \def\UTFviii@undefined@err#1{\PackageWarning{cvstyle}{Left out a character that pdfLaTeX cannot print: #1}}
+  \DisableLigatures[f]{encoding=*,family=*}         % "fi" stays two letters when copied
+\else
+  \let\cv@fill\hfill
+  \RequirePackage{fontspec}
+  \defaultfontfeatures{Ligatures={TeX,NoCommon}}
+  \XeTeXinterwordspaceshaping=2                      % real spaces, so copied words do not stick together
+  \def\cv@font#1#2#3#4#5{\setmainfont{#1}[Extension=.otf,UprightFont=*-#2,BoldFont=*-#3,ItalicFont=*-#4,BoldItalicFont=*-#5]}
+  \cv@is{simple}{\cv@font{lmroman10}{regular}{bold}{italic}{bolditalic}}{}
+  \cv@is{graduate}{\setmainfont{Lato}[Extension=.ttf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]}{}
+  \cv@is{professional}{\cv@font{texgyrepagella}{regular}{bold}{italic}{bolditalic}}{}
+  \cv@is{sidebar}{\cv@font{SourceSansPro}{Regular}{Bold}{RegularIt}{BoldIt}}{}
+  \cv@is{formal}{\cv@font{SourceSansPro}{Regular}{Bold}{RegularIt}{BoldIt}}{}
+  \cv@is{academic}{\cv@font{texgyretermes}{regular}{bold}{italic}{bolditalic}}{}
+\fi
+
+% Text sizes. Each design has a base size; size=small and size=large move it by half a point.
+\newlength\cv@pt
+\setlength\cv@pt{10pt}
+\cv@is{simple}{\setlength\cv@pt{10.5pt}}{}
+\cv@is{graduate}{\setlength\cv@pt{10.4pt}}{}
+\cv@is{professional}{\setlength\cv@pt{10.4pt}}{}
+\cv@is{sidebar}{\setlength\cv@pt{11pt}}{}
+\cv@is{formal}{\setlength\cv@pt{11pt}}{}
+\cv@is{academic}{\setlength\cv@pt{10.6pt}}{}
+\ifdefstring{\cv@size}{small}{\addtolength\cv@pt{-0.6pt}}{}
+\ifdefstring{\cv@size}{large}{\addtolength\cv@pt{0.7pt}}{}
+\def\cv@fs#1{\fontsize{#1\cv@pt}{\dimexpr#1\cv@pt*135/100\relax}\selectfont}
+\renewcommand\normalsize{\cv@fs{1}%
+  \abovedisplayskip\z@\belowdisplayskip\z@}
+\renewcommand\small{\cv@fs{0.92}}
+\renewcommand\footnotesize{\cv@fs{0.85}}
+\renewcommand\large{\cv@fs{1.18}}
+\renewcommand\Large{\cv@fs{1.4}}
+\renewcommand\LARGE{\cv@fs{1.7}}
+\renewcommand\huge{\cv@fs{2.2}}
+\renewcommand\Huge{\cv@fs{2.6}}
+
+% No split words: they are hard to read on screen and break searches in the PDF.
+\AtBeginDocument{\normalsize\raggedright
+  \hyphenpenalty\@M \exhyphenpenalty\@M \tolerance9999 \hbadness\@M \hfuzz2pt
+  \parindent\z@ \parskip2pt plus 0.5pt
+  \widowpenalty\@M \clubpenalty\@M \raggedbottom}
+
+\RequirePackage[hidelinks,bookmarks=false,unicode]{hyperref}
+\urlstyle{same}
+
+% ---------------------------------------------------------------- the person
+\newcommand\name[1]{\gdef\cv@name{#1}}
+\newcommand\jobtitle[1]{\gdef\cv@jobtitle{#1}}
+\newcommand\email[1]{\gdef\cv@email{#1}}
+\newcommand\phone[1]{\gdef\cv@phone{#1}}
+\newcommand\location[1]{\gdef\cv@location{#1}}
+\newcommand\photo[1]{\gdef\cv@photo{#1}}
+% Web addresses may hold a percent sign, so read it as an ordinary character here.
+\def\cv@weblink#1{\begingroup\catcode`\%=12 \cv@weblink@#1}
+\def\cv@weblink@#1#2{\endgroup\gdef#1{#2}}
+\newcommand\website{\cv@weblink\cv@website}
+\newcommand\linkedin{\cv@weblink\cv@linkedin}
+\newcommand\github{\cv@weblink\cv@github}
+\newcommand\orcid{\cv@weblink\cv@orcid}
+\name{}\jobtitle{}\email{}\phone{}\location{}\photo{}
+\website{}\linkedin{}\github{}\orcid{}
+
+\ExplSyntaxOn
+% #1 what the person typed, #2 what to put in front when only a user name was typed
+\cs_new_protected:Npn \cv@cleanurl #1#2
+  {
+    \str_set:NV \l_tmpa_str #1
+    \regex_replace_once:nnN { \A \s* (https?://)? (www\.)? } { } \l_tmpa_str
+    \regex_replace_once:nnN { /? \s* \Z } { } \l_tmpa_str
+    \regex_replace_once:nnN { \A @ } { } \l_tmpa_str
+    \str_set:Nx \l_tmpa_str { \l_tmpa_str }
+    \tl_if_empty:nF {#2}
+      { \regex_match:nVF { [./] } \l_tmpa_str
+          { \str_put_left:Nn \l_tmpa_str {#2} } }
+    \cs_set_eq:NN \cv@url \l_tmpa_str
+  }
+\cs_generate_variant:Nn \regex_match:nnF { nV }
+\cs_new_protected:Npn \cv@telurl #1
+  {
+    \str_set:NV \l_tmpa_str #1
+    \regex_replace_all:nnN { [^0-9+] } { } \l_tmpa_str
+    \cs_set_eq:NN \cv@url \l_tmpa_str
+  }
+% true when the argument holds nothing but spaces
+\cs_new_protected:Npn \cv@ifblank #1#2#3 { \tl_if_blank:nTF {#1} {#2} {#3} }
+\ExplSyntaxOff
+
+% \cv@contacts{separator}: every filled-in contact detail, in one order in every design
+\newif\ifcv@first
+\def\cv@item#1{\ifcv@first\cv@firstfalse\else\cv@sep\fi\mbox{#1}}
+\def\cv@webitem#1#2{\ifdefempty{#1}{}{\cv@cleanurl{#1}{#2}\cv@item{\href{https://\cv@url}{\cv@url}}}}
+\def\cv@contacts#1{\begingroup
+  \def\cv@sep{#1}\cv@firsttrue
+  \ifdefempty\cv@email{}{\cv@item{\href{mailto:\cv@email}{\cv@email}}}%
+  \ifdefempty\cv@phone{}{\cv@telurl\cv@phone\cv@item{\href{tel:\cv@url}{\cv@phone}}}%
+  \ifdefempty\cv@location{}{\cv@item{\cv@location}}%
+  \cv@webitem\cv@linkedin{linkedin.com/in/}%
+  \cv@webitem\cv@github{github.com/}%
+  \cv@webitem\cv@orcid{orcid.org/}%
+  \cv@webitem\cv@website{}%
+  \endgroup}
+% A bar between two items that disappears when the line breaks there.
+\def\cv@bar{\nobreak\hskip\z@skip\hskip-\z@skip\penalty\z@
+  \cleaders\hbox to 1.5em{\hss\textbar\hss}\hskip1.5em\relax}
+
+\newlength\cv@photow
+\def\cv@photobox#1{\setlength\cv@photow{#1}%
+  \IfFileExists{\cv@photo}%
+    {\includegraphics[width=\cv@photow,height=1.35\cv@photow,keepaspectratio]{\cv@photo}}%
+    {\fcolorbox{cvquiet}{black!5}{\parbox[c][1.2\cv@photow][c]{\dimexpr\cv@photow-2\fboxsep-2\fboxrule}%
+      {\centering\footnotesize\color{cvquiet}\cv@photo\par not found}}}}
+
+% ---------------------------------------------------------------- page numbers from page 2 on
+\def\ps@cv{\let\@oddhead\@empty\let\@evenhead\@empty
+  \def\@oddfoot{\ifnum\value{page}>1
+    \hskip-\cv@hang\footnotesize\color{cvquiet}\cv@name\hfil\thepage\fi}%
+  \let\@evenfoot\@oddfoot}
+\pagestyle{cv}
+
+% ---------------------------------------------------------------- \makeheader
+\newlength\cv@band
+\long\def\cv@out#1{\noindent\hskip-\cv@hang\parbox[t]{\dimexpr\linewidth+\cv@hang}{#1}\par}
+\newcommand\makeheader{%
+  \hypersetup{pdftitle={\cv@name{} - CV},pdfauthor={\cv@name}}%
+  \csname cv@head@\cv@design\endcsname}
+
+\def\cv@head@simple{{\centering
+  {\Huge\bfseries\cv@name\par}%
+  \ifdefempty\cv@jobtitle{}{\vskip1pt{\large\cv@jobtitle\par}}%
+  \vskip3pt\small\cv@contacts\cv@bar\par}}
+
+\def\cv@head@graduate{%
+  \setbox\z@\vbox{\hsize\textwidth\raggedright\begingroup\color{white}%
+    {\Huge\bfseries\cv@name\par}%
+    \ifdefempty\cv@jobtitle{}{\vskip3pt{\large\cv@jobtitle\par}}%
+    \vskip7pt\cv@contacts{\hskip1.6em plus .3em\relax}\par\endgroup}%
+  \global\cv@band\dimexpr\ht\z@+\dp\z@+\topmargin+1in+\headheight+\headsep+5mm\relax
+  \nointerlineskip\box\z@\vskip7mm\relax}
+\cv@is{graduate}{\AddToHook{shipout/background}{%
+  \ifdim\cv@band>\z@
+    \put(0,-\cv@band){\color{accent}\rule{\paperwidth}{\cv@band}}%
+    \global\cv@band\z@
+  \fi}}{}
+
+\def\cv@head@professional{\cv@out{\raggedright
+  {\Huge\cv@name\par}%
+  \ifdefempty\cv@jobtitle{}{\vskip2pt{\large\itshape\color{accent}\cv@jobtitle\par}}%
+  \vskip6pt{\color{accent}\hrule height 1.2pt}\vskip6pt
+  \small\cv@contacts\cv@bar\par}\vskip4pt}
+
+\def\cv@head@sidebar{%
+  {\Huge\bfseries\color{accent}\cv@name\par}%
+  \ifdefempty\cv@jobtitle{}{\vskip1pt{\large\cv@jobtitle\par}}%
+  \vskip5pt{\color{cvquiet}\cv@contacts\cv@bar\par}\vskip2pt}
+
+\def\cv@head@formal{%
+  \setbox\tw@\hbox{\ifdefempty\cv@photo{}{\cv@photobox{3cm}}}%
+  \noindent\begin{minipage}[c]{\dimexpr\linewidth-\wd\tw@\ifdim\wd\tw@>\z@-6mm\fi}\raggedright
+    {\Huge\bfseries\color{accent}\cv@name\par}%
+    \ifdefempty\cv@jobtitle{}{\vskip2pt{\large\cv@jobtitle\par}}%
+    \vskip7pt\cv@contacts\cv@bar\par
+  \end{minipage}\hfill
+  \begin{minipage}[c]{\wd\tw@}\box\tw@\end{minipage}\par\vskip3pt}
+
+\def\cv@head@academic{%
+  {\LARGE\bfseries\cv@name\par}%
+  \ifdefempty\cv@jobtitle{}{\vskip2pt\cv@jobtitle\par}%
+  \vskip4pt{\small\cv@contacts\cv@bar\par}\vskip3pt}
+
+% ---------------------------------------------------------------- \section
+\renewcommand\section{\@ifstar\cv@section\cv@section}
+\newcommand\cv@section[1]{\par
+  \ifcv@sidestart\cv@sidestartfalse\else\addvspace{\cv@secskip}\fi
+  \cv@need{5}%
+  \csname cv@sec@\ifcv@inside side\else\cv@design\fi\endcsname{#1}\par
+  \nobreak\vskip\cv@secafter\relax\global\cv@justsectrue}
+\newif\ifcv@inside
+\newif\ifcv@sidestart
+\newif\ifcv@justsec
+\def\cv@secskip{13pt plus 3pt minus 2pt}
+\def\cv@secafter{4pt}
+% prefer a new page here when fewer than #1 more lines fit
+\def\cv@need#1{\vskip\z@ plus#1\baselineskip\penalty-100\vskip\z@ plus-#1\baselineskip}
+
+\def\cv@sec@simple#1{{\large\bfseries#1\strut\par}\nobreak\vskip.5pt\hrule height .6pt}
+\def\cv@sec@graduate#1{{\large\bfseries\color{accent}#1\par}}
+\def\cv@sec@professional#1{\cv@out{\large\bfseries\color{accent}#1\strut}}
+\def\cv@sec@sidebar#1{{\large\bfseries\color{accent}#1\strut\par}\nobreak\vskip.5pt{\color{accent}\hrule height .8pt}}
+\def\cv@sec@formal#1{{\setlength\fboxsep{4pt}\noindent\colorbox{cvtint}{%
+  \parbox{\dimexpr\linewidth-2\fboxsep}{\large\bfseries\color{accent}\strut#1\strut}}\par}}
+\def\cv@sec@academic#1{{\large\bfseries\color{accent}#1\par}}
+\def\cv@sec@side#1{{\large\bfseries\color{accent}#1\par}}
+\cv@is{simple}{\def\cv@secskip{9pt plus 3pt minus 2pt}\def\cv@secafter{3pt}\def\cv@entrygap{5pt plus 1.5pt minus 1pt}}{}
+\cv@is{professional}{\def\cv@secskip{14pt plus 3pt minus 2pt}}{}
+\cv@is{graduate}{\def\cv@secafter{1pt}}{}
+\cv@is{professional}{\def\cv@secafter{0pt}}{}
+\cv@is{academic}{\def\cv@secskip{13pt plus 3pt minus 2pt}\def\cv@secafter{1pt}}{}
+
+% Where the dates go: on the line of the company (safest for software that reads CVs) or in a column.
+\let\cv@ifinline\@secondoftwo
+\cv@is{sidebar}{\let\cv@ifinline\@firstoftwo}{}
+\cv@is{formal}{\let\cv@ifinline\@firstoftwo}{}
+
+% \cv@args{command}{number}{}: read that many {...} groups. Notes between the groups are skipped,
+% and a group that was left out counts as empty.
+\long\def\cv@args#1#2#3{%
+  \ifnum#2=\z@\def\cv@tmp{#1#3}\else\def\cv@tmp{\cv@arg{#1}{#2}{#3}}\fi\cv@tmp}
+\long\def\cv@arg#1#2#3{%
+  \@ifnextchar\bgroup{\cv@arg@{#1}{#2}{#3}}{%
+    \@ifnextchar\cv@percent{\cv@note{\cv@arg{#1}{#2}{#3}}}%
+      {\cv@args{#1}{\numexpr#2-1\relax}{#3{}}}}}
+\long\def\cv@arg@#1#2#3#4{\cv@args{#1}{\numexpr#2-1\relax}{#3{#4}}}
+\long\def\cv@note#1#2{\begingroup\catcode`\^^M=12 \cv@note@{#1}}  % #2 is the percent sign
+
+% ---------------------------------------------------------------- \entry{what}{where}{place}{dates}
+\def\cv@entrygap{6.5pt plus 1.5pt minus 1pt}
+\newcommand\entry{\cv@args{\cv@entry@}{4}{}}
+\long\def\cv@entry@#1#2#3#4{\cv@ifblank{#1#2#3#4}{}{\cv@entry{#1}{#2}{#3}{#4}}}
+\long\def\cv@entry#1#2#3#4{\par\begingroup\cv@plainpercent
+  \ifcv@justsec\else\addvspace{\cv@entrygap}\cv@need{3}\fi\global\cv@justsecfalse
+  \setbox\z@\hbox{\cv@ifblank{#4}{}{\cv@datestyle{#4}}}%
+  \ifcv@inside\cv@entry@side{#1}{#2}{#3}{#4}\else
+    \cv@ifinline
+      {{\textbf{#1}\par}\nobreak\vskip-\parskip
+       \cv@ifblank{#2#3#4}{}{{\cv@wherestyle#2\cv@ifblank{#2}{}{\cv@ifblank{#3}{}{, }}#3\cv@ifblank{#4}{}{\cv@ifblank{#2#3}{}{ \textbar{} }#4}\par}}}{%
+    \cv@is{professional}%
+      {\cv@ifblank{#4}{}{\noindent\hskip-\cv@hang
+         \rlap{\smash{\parbox[t]{\dimexpr\cv@hang-2mm}{\raggedright\strut\cv@datestyle{\small#4}}}}\hskip\cv@hang}%
+       \cv@ifblank{#1}{\cv@where{#2}{#3}}{\parbox[t]{\linewidth}{\raggedright\textbf{#1}\strut}\par
+         \nobreak\vskip-\parskip\cv@where{#2}{#3}}}%
+      {\cv@spread{\textbf{#1}}{\box\z@}%
+       \cv@is{simple}%
+         {\cv@ifblank{#2#3}{}{\nobreak\vskip-\parskip\cv@spread{\itshape#2}{\itshape#3}}}%
+         {\nobreak\vskip-\parskip\cv@where{#2}{#3}}}}%
+  \fi
+  \endgroup\nobreak\@nobreaktrue\everypar{\@nobreakfalse\everypar{}}}
+% \cv@spread{left}{right}: one line with a gap, or a wrapped left side when it is long
+\long\def\cv@spread#1#2{\setbox\tw@\hbox{{#2}}\setbox4\hbox{{#1}}%
+  \ifdim\dimexpr\wd\tw@+\wd4+1em<\linewidth
+    \noindent\unhbox4\strut\cv@fill\box\tw@\par
+  \else
+    \noindent\parbox[t]{\dimexpr\linewidth-\wd\tw@-1em}{\raggedright#1\strut}\hfill\box\tw@\par
+  \fi}
+\def\cv@datestyle#1{{\color{cvquiet}#1}}
+\cv@is{academic}{\def\cv@datestyle#1{#1}}{}
+\cv@is{simple}{\def\cv@datestyle#1{#1}}{}
+\def\cv@wherestyle{\color{cvquiet}}
+\cv@is{professional}{\def\cv@wherestyle{\itshape}}{}
+\cv@is{academic}{\def\cv@wherestyle{\itshape}}{}
+\cv@is{graduate}{\def\cv@wherestyle{\color{accent}}}{}
+\def\cv@where#1#2{\cv@ifblank{#1#2}{}{{\cv@wherestyle#1\cv@ifblank{#1}{}{\cv@ifblank{#2}{}{, }}#2\par}}}
+\def\cv@entry@side#1#2#3#4{\textbf{#1}\par
+  \cv@where{#2}{#3}\cv@ifblank{#4}{}{{\color{cvquiet}#4\par}}}
+
+% ---------------------------------------------------------------- \detail{label}{text}
+\newlength\cv@textw
+\newcommand\detail{\cv@args{\cv@detail}{2}{}}
+\long\def\cv@detail#1#2{\par\begingroup\cv@plainpercent
+  \ifcv@inside
+    {\cv@ifblank{#1}{}{\textbf{#1}: }#2\par}\vskip2pt
+  \else\cv@is{formal}%
+    {\cv@ifblank{#1}{\cv@textw\linewidth\noindent}%
+        {\cv@textw\dimexpr\linewidth-4.45cm\relax
+         \noindent\parbox[t]{4.1cm}{\raggedright\textbf{#1}:\strut}\nobreak\hskip3mm\relax}%
+      \parbox[t]{\cv@textw}{\raggedright#2\strut}\par}%
+    {{\hangindent1.2em\noindent\cv@ifblank{#1}{}{\textbf{#1}: }#2\par}}%
+  \fi\endgroup\global\cv@justsecfalse}
+
+% ---------------------------------------------------------------- \publication{authors}{title}{where}{year}
+\newcounter{cv@pub}
+\def\cv@stop{\ifnum\spacefactor>1000 \else.\fi}    % no second full stop after "?" or "."
+\newcommand\publication{\cv@args{\cv@publication}{4}{}}
+\long\def\cv@publication#1#2#3#4{\par\ifcv@justsec\else\addvspace{3pt}\fi\global\cv@justsecfalse\begingroup\cv@plainpercent
+  \stepcounter{cv@pub}%
+  {\hangindent1.9em\noindent\hbox to 1.9em{[\arabic{cv@pub}]\hss}%
+   #1\cv@ifblank{#1}{}{\cv@stop{} }#2\cv@stop\cv@ifblank{#3}{}{ \textit{#3}}\cv@ifblank{#4}{}{\cv@ifblank{#3}{ }{, }#4}.\par}\endgroup}
+
+% ---------------------------------------------------------------- lists
+\setlist{nosep,topsep=1.5pt,itemsep=1.5pt,parsep=0pt,partopsep=0pt,leftmargin=1.15em,labelsep=.45em}
+\setlist[itemize]{label=\textbullet}
+\cv@is{simple}{\setlist[itemize]{label=\textbullet,leftmargin=1.9em}}{}
+\let\@noitemerr\relax                               % an empty list is not an error
+
+% ---------------------------------------------------------------- the side column
+% \begin{sidebar} ... \end{sidebar} holds the short sections. Only design=sidebar moves them to the side.
+\newbox\cv@side
+\newlength\cv@sidepad \setlength\cv@sidepad{7mm}
+\newenvironment{sidebar}{\par}{\par}
+\cv@is{sidebar}{%
+  \renewenvironment{sidebar}%
+    {\par\global\setbox\cv@side\vbox\bgroup
+      \hsize\dimexpr\cv@sidewidth-2\cv@sidepad\relax \linewidth\hsize \columnwidth\hsize
+      \@parboxrestore\raggedright\parskip2pt\normalsize
+      \cv@insidetrue
+      \ifvoid\cv@side\cv@sidestarttrue\else\unvbox\cv@side\fi}%
+    {\par\egroup}%
+  \AddToHook{shipout/background}{%
+    \put(\dimexpr\paperwidth-\cv@sidewidth,-\paperheight){\color{cvtint}\rule{\cv@sidewidth}{\paperheight}}}%
+  \AddToHook{shipout/foreground}{%
+    \ifvoid\cv@side\else
+      \begingroup
+      \dimen@\dimexpr\paperheight-3.2cm\relax
+      \ifnum\value{page}=1 \ifdefempty\cv@photo{}{%
+        \put(\dimexpr\paperwidth-\cv@sidewidth+\cv@sidepad,-1.6cm){\raisebox{-\height}{\cv@photobox{3.6cm}}}%
+        \setbox\z@\hbox{\cv@photobox{3.6cm}}\dimen@\dimexpr\dimen@-\ht\z@-\dp\z@-5mm}\fi
+      \ifdim\ht\cv@side>\dimen@
+        \splittopskip\z@\vbadness\@M\vfuzz\maxdimen
+        \global\setbox\@tempboxa\vsplit\cv@side to\dimen@
+        \setbox\@tempboxa\vbox{\unvbox\@tempboxa}%
+      \else
+        \setbox\@tempboxa\box\cv@side \global\setbox\cv@side\box\voidb@x
+      \fi
+      \dimen@ii\dimexpr\paperheight-3.2cm-\dimen@+1.6cm\relax
+      \put(\dimexpr\paperwidth-\cv@sidewidth+\cv@sidepad,-\dimen@ii){\vtop{\vskip\z@\box\@tempboxa}}%
+      \endgroup
+    \fi}%
+  % Hold the main column back until the side column is known, so the side starts on page 1.
+  \newbox\cv@main
+  \AddToHook{enddocument}{\par\egroup\unvbox\cv@main\clearpage
+    \ifvoid\cv@side\else\null\clearpage\fi
+    \ifvoid\cv@side\else\null\clearpage\fi}%
+}{}
+
+% ---------------------------------------------------------------- forgiving typing
+% In the text of a CV the characters & # _ $ ^ are ordinary letters: R&D, C#, 5$.
+% The usual LaTeX way (\& \# \_ \$) works too.
+%
+% A percent sign is printed when a number or a word touches it (20% or %20).
+% In all other places it starts a comment, as usual.
+\newif\ifcv@print
+\begingroup
+\catcode`\^^M=12 %
+\gdef\cv@percent{\begingroup\catcode`\^^M=12 \futurelet\cv@next\cv@percent@}%
+\gdef\cv@percent@{\cv@printfalse%
+  \ifhmode\ifnum\lastnodetype=11 \else\ifnum\lastnodetype=-1 \else\cv@printtrue\fi\fi\fi%
+  \cv@checkdigit%
+  \ifcv@print\expandafter\cv@percent@print\else\expandafter\cv@percent@skip\fi}%
+\gdef\cv@percent@skip#1^^M{\endgroup\ifhmode\ignorespaces\fi}%
+\long\gdef\cv@note@#1#2^^M{\endgroup#1}%
+\gdef\cv@percent@print{\ifx\cv@next^^M\expandafter\cv@percent@eol\else\endgroup\@percentchar\fi}%
+\gdef\cv@percent@eol#1{\endgroup\@percentchar\space}%
+\endgroup
+\begingroup\lccode`\~=`\%
+\lowercase{\endgroup
+  \def\cv@activatepercent{\catcode`\%=\active\let~\cv@percent}
+  \def\cv@plainpercent{\def~{\@percentchar}}}
+\def\cv@checkdigit{\@tfor\cv@d:=0123456789\do{\expandafter\cv@samedigit\cv@d}}
+\def\cv@samedigit#1{\ifx\cv@next#1\cv@printtrue\fi}
+\AddToHook{begindocument/end}{%
+  \catcode`\&=12 \catcode`\#=12 \catcode`\_=12 \catcode`\$=12 \catcode`\^=12
+  \cv@activatepercent
+  \cv@is{sidebar}{\setbox\cv@main\vbox\bgroup}{}}
+\AddToHook{enddocument}{\catcode`\%=14 }
+\endinput

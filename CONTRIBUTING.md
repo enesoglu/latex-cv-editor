@@ -46,9 +46,11 @@ docker compose down -v
 
 ## Adding a New CV Template
 
-1. Create a new directory under `templates/<template-id>/` with a `main.tex` file.
+The shared commands, designs and options are described in [`templates/README.md`](templates/README.md). Read it first.
+
+1. Create a new directory under `templates/<template-id>/` with a `main.tex` file that loads the shared `cvstyle` package.
 2. Use only packages installed in [`Dockerfile`](Dockerfile) (or propose the additional `tlmgr` package in your PR so CI can verify it).
-3. Register the template in [`templates/manifest.json`](templates/manifest.json) with its `id`, `name`, `description`, `defaultEngine` (`pdflatex` or `xelatex`), `mainFile`, and `files` list.
+3. Register the template in [`templates/manifest.json`](templates/manifest.json) with its `id`, `name`, `description`, `defaultEngine` (`pdflatex` or `xelatex`), `mainFile`, and `files` list. The list holds `main.tex` and `cvstyle.sty` (from `shared/cvstyle.sty`).
 4. Use realistic placeholder contact details (e.g., `example.com`) and verify it compiles cleanly via `bash scripts/verify-templates.sh http://127.0.0.1:8094`.
 
 ## Pull Request Guidelines

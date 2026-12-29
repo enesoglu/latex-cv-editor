@@ -2,15 +2,36 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { FALLBACK_TEMPLATE } from '../state/updates';
 import { useEditorState, useStore } from './useStore';
 
-const descriptions: Record<string, string> = {
-  'minimal-ats': 'One column, easy to scan',
-  'moderncv-classic': 'Dates in a side column',
-  'academic-cv': 'Publications and teaching',
-  'unicode-xelatex': 'Any alphabet, uses XeLaTeX',
+const RECOMMENDED_ID = 'minimal-ats';
+
+const reasons: Record<string, string> = {
+  'minimal-ats': 'One column of real text. In the PDF readers we tested, everything came out in the right order.',
+  'turkce-ozgecmis': 'Turkish headings and notes, room for a photo.',
+  'first-job': 'For students and new graduates. School and projects come first.',
+  professional: 'For people with several years of work.',
+  sidebar: 'Color and a photo. Better for sending to a person: some readers mix up two columns.',
+  'academic-cv': 'For researchers and teachers. Publications are numbered.',
 };
 
 export function TemplateModal() {
   return useEditorState().templateModalOpen ? <TemplatePicker /> : null;
+}
+
+/** The real first page, or a drawn sketch when the image is missing. */
+function TemplatePreview({ id }: { id: string }) {
+  const [missing, setMissing] = useState(false);
+  return (
+    <span className="template-preview">
+      {missing ? (
+        <span className="template-sketch" aria-hidden="true">
+          <i /><i /><i /><i /><i /><i /><i /><i />
+        </span>
+      ) : (
+        <img loading="lazy" src={`/templates/${encodeURIComponent(id)}.webp`} alt="" width="640" height="905"
+          onError={() => setMissing(true)} />
+      )}
+    </span>
+  );
 }
 
 function TemplatePicker() {
@@ -66,12 +87,12 @@ function TemplatePicker() {
           {templates.map((template) => (
             <label className="template-card" key={template.id}>
               <input type="radio" name="template" checked={selected === template.id} onChange={() => select(template.id)} />
-              <span className="template-sketch" aria-hidden="true">
-                <i /><i /><i /><i /><i /><i /><i /><i />
+              <TemplatePreview id={template.id} />
+              <span className="template-name">
+                <strong>{template.name}</strong>
+                {template.id === RECOMMENDED_ID && <>{' '}<span className="template-badge">Recommended</span></>}
               </span>
-              <strong>{template.name}</strong>
-              <span className="template-desc">{descriptions[template.id] ?? template.description}</span>
-              <span className="template-engine">{template.defaultEngine === 'xelatex' ? 'XeLaTeX' : 'pdfLaTeX'}</span>
+              <span className="template-desc">{reasons[template.id] ?? template.description}</span>
             </label>
           ))}
         </fieldset>

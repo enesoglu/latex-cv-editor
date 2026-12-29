@@ -1,0 +1,81 @@
+% Two-column CV: colorful, with room for a photo. Good for sending to a person by email.
+%
+% How to use it
+%  1. Change the words between { and }. Keep the words that start with \ as they are.
+%  2. Not needed? Leave it empty, like \github{}, or delete the whole line.
+%  3. Lines that start with a percent sign are notes for you. They are not printed.
+%  4. Want another look? Change the design word below. Your text stays the same.
+%     design: simple, graduate, professional, sidebar, formal, academic
+%     color:  black, blue, teal, green, red, purple
+
+\documentclass{article}
+\usepackage[design=sidebar, color=green]{cvstyle}
+\begin{document}
+
+% ---------- You ----------
+\name{Robin Specimen}
+\jobtitle{Restaurant Manager}
+\email{robin.specimen@example.com}
+\phone{+1 555 0177}
+\location{Lisbon, Portugal}
+\linkedin{linkedin.com/in/robin-specimen}
+\website{}
+% Photo (optional): upload a file such as photo.jpg next to main.tex, then write its name here.
+\photo{}
+\makeheader
+
+% ---------- Two or three sentences about you ----------
+\section{Profile}
+Restaurant manager who likes full tables and calm kitchens. Nine years in hotels and restaurants, from waiter to running a team of 22.
+
+% ---------- Jobs, newest first ----------
+% \entry{Job title}{Company}{City}{Dates}
+\section{Experience}
+
+\entry{Restaurant Manager}{Example Terrace}{Lisbon}{2022 – Present}
+\begin{itemize}
+  \item Manage daily service for 140 seats and a team of 22.
+  \item Raised the average guest rating from 4.1 to 4.6 in 18 months.
+  \item Cut food waste by 25% with a smaller seasonal menu.
+\end{itemize}
+
+\entry{Shift Leader}{Sample Hotel}{Porto}{2019 – 2022}
+\begin{itemize}
+  \item Planned shifts for 14 people and trained new waiters.
+  \item Looked after weddings and events of up to 200 guests.
+\end{itemize}
+
+\entry{Waiter}{Placeholder Bistro}{Porto}{2017 – 2019}
+\begin{itemize}
+  \item Served up to 12 tables per shift in three languages.
+\end{itemize}
+
+% ---------- Schools, newest first ----------
+% \entry{Degree or course}{School}{City}{Dates}
+\section{Education}
+
+\entry{Diploma in Hospitality Management}{Example School of Tourism}{Porto}{2015 – 2017}
+
+% ---------- Side column ----------
+% Everything between \begin{sidebar} and \end{sidebar} is printed in the side column.
+% \detail{Heading}{Text}
+\begin{sidebar}
+\section{Skills}
+\detail{People}{Team planning, training, handling complaints}
+\detail{Business}{Budgets, stock control, supplier contacts}
+\detail{Software}{Reservation systems, Excel}
+
+\section{Languages}
+\detail{Portuguese}{Native}
+\detail{English}{Fluent (C1)}
+\detail{Spanish}{Good (B2)}
+
+\section{Certificates}
+\detail{Food Safety Level 3}{2023}
+\detail{First Aid}{2024}
+
+\section{Interests}
+Street food, long-distance cycling
+\end{sidebar}
+
+\end{document}

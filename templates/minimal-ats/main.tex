@@ -1,74 +1,81 @@
-\documentclass[10.5pt,letterpaper]{article}
+% Simple CV: one page, one column. A good first choice for almost everyone.
+%
+% How to use it
+%  1. Change the words between { and }. Keep the words that start with \ as they are.
+%  2. Not needed? Leave it empty, like \github{}, or delete the whole line.
+%  3. Lines that start with a percent sign are notes for you. They are not printed.
+%  4. Want another look? Change the design word below. Your text stays the same.
+%     design: simple, graduate, professional, sidebar, formal, academic
+%     color:  black, blue, teal, green, red, purple
 
-\usepackage{iftex}
-\ifPDFTeX
-  \usepackage[utf8]{inputenc}
-  \usepackage[T1]{fontenc}
-  \usepackage{lmodern}
-\else
-  \usepackage{fontspec}
-\fi
-
-\usepackage[margin=0.6in]{geometry}
-\usepackage{enumitem}
-\usepackage{titlesec}
-\usepackage[hidelinks]{hyperref}
-\usepackage{tabularx}
-\usepackage{xcolor}
-
-\definecolor{accent}{RGB}{30, 64, 175}
-\pagestyle{empty}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{2pt}
-
-\titleformat{\section}{\large\bfseries\color{accent}}{}{0em}{}[\titlerule]
-\titlespacing{\section}{0pt}{10pt}{5pt}
-
-\newcommand{\resumeItem}[2]{
-  \textbf{#1} \hfill \textit{#2} \\
-}
-
+\documentclass{article}
+\usepackage[design=simple, color=black]{cvstyle}
 \begin{document}
 
-\begin{center}
-  {\LARGE \textbf{Alex Morgan}} \\[4pt]
-  Senior Software Engineer \textbar{} Berlin, Germany \\[2pt]
-  \href{mailto:alex.morgan@example.com}{alex.morgan@example.com} \textbar{}
-  +49 30 0000 0000 \textbar{}
-  \href{https://github.com/example}{github.com/alexmorgan} \textbar{}
-  \href{https://linkedin.com/in/example}{linkedin.com/in/alexmorgan}
-\end{center}
+% ---------- You ----------
+\name{Alex Sample}
+\jobtitle{}
+\email{alex.sample@example.com}
+\phone{+44 20 7946 0000}
+\location{Leeds, UK}
+\linkedin{linkedin.com/in/alex-sample}
+\github{github.com/alex-sample}
+\website{}
+\makeheader
 
-\section*{Summary}
-Backend and distributed systems engineer with 6+ years of experience designing high-throughput Go and TypeScript services, containerized developer tooling, and resilient cloud infrastructure.
+% ---------- Schools, newest first ----------
+% \entry{Degree or course}{School}{City}{Dates}
+\section{Education}
 
-\section*{Experience}
-\resumeItem{Northwind Cloud Systems — Senior Backend Engineer}{2023 -- Present}
-\begin{itemize}[leftmargin=1.2em, itemsep=2pt, topsep=2pt]
-  \item Architected a stateless document compilation pipeline in Go processing 120k+ daily jobs with strict container sandboxing and predictable p95 latency under 1.8s.
-  \item Reduced worker memory footprint by 42\% through image trimming, tmpfs isolation, and bounded process queues.
-  \item Led migration to automated CI verification with deterministic security and regression gates.
+\entry{B.Sc. in Computer Science}{Example University}{Leeds, UK}{Sep 2021 – Jun 2025}
+\entry{High School Diploma}{Sample Sixth Form College}{York, UK}{Sep 2019 – Jun 2021}
+
+% ---------- Jobs and internships, newest first ----------
+% \entry{Job title}{Company}{City}{Dates}
+% Start each line with what you did. Add a number when you know it.
+\section{Experience}
+
+\entry{Junior Web Developer}{Example Travel Ltd}{Leeds, UK}{Jul 2025 – Present}
+\begin{itemize}
+  \item Built the booking page used by about 3,000 visitors a week.
+  \item Cut the loading time of the home page by 40% by resizing images and removing unused code.
+  \item Fixed 60 reported problems in six months and wrote short notes so they do not come back.
 \end{itemize}
 
-\resumeItem{Contoso Data Labs — Software Engineer}{2020 -- 2023}
-\begin{itemize}[leftmargin=1.2em, itemsep=2pt, topsep=2pt]
-  \item Built real-time telemetry ingestion APIs in Go and PostgreSQL handling 18k events/sec.
-  \item Implemented token-bucket rate limiting and zero-downtime blue/green container rollouts.
+\entry{IT Support Intern}{Sample City Library}{York, UK}{Jun 2024 – Sep 2024}
+\begin{itemize}
+  \item Helped staff and visitors with 25 computers, printers and the wireless network.
+  \item Wrote a two-page guide for common printer problems, which halved the calls about them.
 \end{itemize}
 
-\section*{Projects}
-\resumeItem{OpenTeX Sandbox — Open-Source Container Runner}{2025}
-\begin{itemize}[leftmargin=1.2em, itemsep=1pt, topsep=2pt]
-  \item Isolated TeX execution wrapper enforcing \texttt{openin\_any=p}, \texttt{shell\_escape=f}, and process-group timeouts.
+\entry{Sales Assistant (part time)}{Placeholder Books}{York, UK}{Sep 2022 – May 2024}
+\begin{itemize}
+  \item Served customers, handled the till and trained four new colleagues.
 \end{itemize}
 
-\section*{Education}
-\resumeItem{Technical University of Munich — B.Sc. in Computer Science}{2016 -- 2020}
-Thesis: Deterministic Resource Isolation in Multi-Tenant Build Workers.
+% ---------- School or personal projects ----------
+% \entry{Project}{Tools or place}{City}{Dates}
+\section{Projects}
 
-\section*{Skills}
-\textbf{Languages:} Go, TypeScript, Python, SQL, Bash \\
-\textbf{Infrastructure:} Docker, Linux cgroups, Caddy, GitHub Actions, Prometheus \\
-\textbf{Frontend:} CodeMirror 6, PDF.js, Vite, IndexedDB
+\entry{Bus Times Reader}{Python, Flask, SQLite}{}{2025}
+\begin{itemize}
+  \item Made a small website that reads the next bus out loud for people with low vision.
+  \item Tested it with five users and changed the button sizes after their comments.
+\end{itemize}
+
+\entry{Shared Shopping List}{TypeScript, React}{}{2024}
+\begin{itemize}
+  \item Built a list that several people can edit at the same time, used by three student houses.
+\end{itemize}
+
+% ---------- Short lists ----------
+% \detail{Heading}{Text}
+\begin{sidebar}
+\section{Skills}
+\detail{Programming}{JavaScript, TypeScript, Python, SQL, HTML, CSS}
+\detail{Tools}{Git, Docker, Linux, Figma, Excel}
+\detail{Languages}{English (native), French (B1)}
+\detail{Certificates}{First Aid at Work, Example Training Centre, 2024}
+\end{sidebar}
 
 \end{document}

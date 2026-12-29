@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
-import { findPercentCuts } from '../latex';
+import { findPercentCuts, printsPercent } from '../latex';
 import { AssetViewer } from './AssetViewer';
 import { useEditorState, useStore } from './useStore';
 
@@ -23,10 +23,14 @@ export function EditorPane() {
   const activeFile = project?.files.find((f) => f.path === state.activeFilePath);
   const isBinary = activeFile?.kind === 'binary';
   const percentCuts = useMemo(
-    () => (project?.files ?? []).flatMap((file) => file.path.toLowerCase().endsWith('.tex')
-      ? findPercentCuts(file.text ?? '').map((line) =>
-        `${file.path === project?.mainFile ? '' : `${file.path}: `}Text after % on line ${line} will not appear. Write \\% instead.`)
-      : []),
+    () => {
+      const files = project?.files ?? [];
+      if (printsPercent(files.find((file) => file.path === project?.mainFile)?.text ?? '')) return [];
+      return files.flatMap((file) => file.path.toLowerCase().endsWith('.tex')
+        ? findPercentCuts(file.text ?? '').map((line) =>
+          `${file.path === project?.mainFile ? '' : `${file.path}: `}Text after % on line ${line} will not appear. Write \\% instead.`)
+        : []);
+    },
     [project?.files, project?.mainFile],
   );
 
