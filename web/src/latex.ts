@@ -33,6 +33,51 @@ export function detectEngine(tex: string): LatexEngine {
     : 'pdflatex';
 }
 
+/** A babel load with options: \usepackage[...]{babel} or the RequirePackage
+ *  form; the braces must name babel exactly, not babel-foo or foo-babel. */
+const BABEL_LOAD = /\\(?:usepackage|RequirePackage)\s*\[[^\]]*\]\s*\{[^}]*(?<![a-zA-Z@-])babel(?![a-zA-Z@-])[^}]*\}/g;
+/** babel's LuaLaTeX-only bidi option, with its -r variant: name and value
+ *  must be exactly bidi and basic or basic-r. */
+const BIDI_BASIC = /(?<![a-zA-Z-])bidi\s*=\s*(basic(?:-r)?)(?![a-zA-Z-])/g;
+
+/**
+ * The text with babel's `bidi=basic` (also `basic-r`, spaces around `=`)
+ * rewritten for the copy of the main file that is sent to /api/compile when
+ * the engine is XeLaTeX: babel's `basic` method runs on LuaLaTeX only and
+ * stops XeLaTeX with an error. Only the value word becomes `bidi`; the text
+ * between the option name and the value stays, newlines and a protecting %
+ * included, so the line count never changes and error lines still match.
+ * Only the uncommented options of a preamble \usepackage[...]{babel} /
+ * \RequirePackage are considered. pdfLaTeX text comes back unchanged.
+ */
+export function rewriteBidi(tex: string, engine: LatexEngine): string {
+  if (engine !== 'xelatex') return tex;
+  // A same-length shadow with comments blanked: what the search finds in it
+  // sits at the same place in the text, and commented options are invisible.
+  const shadow = tex.replace(
+    COMMENT,
+    (match, slashes: string) => slashes + ' '.repeat(match.length - slashes.length),
+  );
+  const cut = shadow.search(/\\begin\s*\{document\}/);
+  const edits: Array<[number, number]> = [];
+  shadow.slice(0, cut < 0 ? undefined : cut).replace(BABEL_LOAD, (load: string, offset: number) => {
+    for (const hit of load.matchAll(BIDI_BASIC)) {
+      const at = offset + (hit.index ?? 0);
+      // Replace only the value word, at the end of the match.
+      edits.push([at + hit[0].length - hit[1].length, at + hit[0].length]);
+    }
+    return load;
+  });
+  if (edits.length === 0) return tex;
+  let out = '';
+  let at = 0;
+  for (const [start, end] of edits) {
+    out += tex.slice(at, start) + 'bidi';
+    at = end;
+  }
+  return out + tex.slice(at);
+}
+
 /** The text of a project's main file; '' when it has no text yet. */
 function mainText(project: ProjectRecord): string {
   return project.files.find((f) => f.path === project.mainFile)?.text ?? '';

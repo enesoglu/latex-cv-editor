@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { detectEngine, findPercentCuts, withFollowedEngine } from '../src/latex.ts';
+import { detectEngine, findPercentCuts, rewriteBidi, withFollowedEngine } from '../src/latex.ts';
 
 const template = (id) => readFileSync(new URL(`../../templates/${id}/main.tex`, import.meta.url), 'utf8');
 
@@ -140,6 +140,108 @@ describe('withFollowedEngine', () => {
     // like a template default or a duplicated hand-picked engine.
     const handPickedAgainstItsCode = proj({ engine: 'pdflatex', files: { 'main.tex': FONT_SPEC } });
     assert.equal(withFollowedEngine(undefined, handPickedAgainstItsCode), handPickedAgainstItsCode);
+  });
+});
+
+describe('rewriteBidi', () => {
+  const DOC = (prelude) => `\\documentclass{article}\n${prelude}\\begin{document}\nDeniz Yılmaz\n\\end{document}\n`;
+
+  it('replaces bidi=basic in babel options for xelatex, keeping the line count', () => {
+    const tex = DOC('\\usepackage[turkish, bidi=basic, provide=*]{babel}\n');
+    const out = rewriteBidi(tex, 'xelatex');
+    assert.equal(out, DOC('\\usepackage[turkish, bidi=bidi, provide=*]{babel}\n'));
+    assert.equal(out.split('\n').length, tex.split('\n').length);
+  });
+
+  it('also replaces basic-r and spaced forms across a multi-line option list', () => {
+    const tex = [
+      '\\documentclass{article}',
+      '\\usepackage[turkish,',
+      '  bidi = basic-r,',
+      '  provide=*]{babel}',
+      '\\begin{document}',
+      'Deniz',
+      '\\end{document}',
+      '',
+    ].join('\n');
+    // Only the value changes; the spaces around = stay.
+    assert.equal(rewriteBidi(tex, 'xelatex').split('\n')[2], '  bidi = bidi,');
+  });
+
+  it('keeps the text between bidi and the value: newlines and % stay', () => {
+    const across = [
+      '\\documentclass{article}',
+      '\\usepackage[turkish,',
+      '  bidi=',
+      '  basic]{babel}',
+      '\\begin{document}',
+      'Deniz',
+      '\\end{document}',
+      '',
+    ].join('\n');
+    const outAcross = rewriteBidi(across, 'xelatex');
+    assert.equal(outAcross.split('\n').length, across.split('\n').length);
+    assert.equal(outAcross.split('\n')[2], '  bidi=');
+    assert.equal(outAcross.split('\n')[3], '  bidi]{babel}');
+    // A % protecting the line break stays as it is.
+    const continued = across.replace('  bidi=', '  bidi=%');
+    const outContinued = rewriteBidi(continued, 'xelatex');
+    assert.equal(outContinued.split('\n')[2], '  bidi=%');
+    assert.equal(outContinued.split('\n')[3], '  bidi]{babel}');
+  });
+
+  it('rewrites only the exact option name and value', () => {
+    // The option name must be exactly bidi.
+    const myBidi = DOC('\\usepackage[mybidi=basic]{babel}\n');
+    assert.equal(rewriteBidi(myBidi, 'xelatex'), myBidi);
+    // The value must be exactly basic or basic-r.
+    const fooValue = DOC('\\usepackage[bidi=basicfoo]{babel}\n');
+    assert.equal(rewriteBidi(fooValue, 'xelatex'), fooValue);
+  });
+
+  it('rewrites only when the package is exactly babel', () => {
+    // Padding and company inside the braces still name babel.
+    assert.equal(rewriteBidi(DOC('\\usepackage[bidi=basic]{ babel }\n'), 'xelatex'), DOC('\\usepackage[bidi=bidi]{ babel }\n'));
+    assert.equal(rewriteBidi(DOC('\\usepackage[bidi=basic]{fontspec,babel}\n'), 'xelatex'), DOC('\\usepackage[bidi=bidi]{fontspec,babel}\n'));
+    // Lookalike package names stay unchanged.
+    const fooBabel = DOC('\\usepackage[bidi=basic]{foo-babel}\n');
+    assert.equal(rewriteBidi(fooBabel, 'xelatex'), fooBabel);
+    const babelFoo = DOC('\\usepackage[bidi=basic]{babel-foo}\n');
+    assert.equal(rewriteBidi(babelFoo, 'xelatex'), babelFoo);
+  });
+
+  it('replaces only the uncommented option of a babel list', () => {
+    const tex = [
+      '\\documentclass{article}',
+      '\\usepackage[turkish,',
+      '  % bidi=basic,',
+      '  bidi=basic]{babel}',
+      '\\begin{document}',
+      'Deniz',
+      '\\end{document}',
+      '',
+    ].join('\n');
+    const out = rewriteBidi(tex, 'xelatex');
+    assert.equal(out.split('\n')[2], '  % bidi=basic,');
+    assert.equal(out.split('\n')[3], '  bidi=bidi]{babel}');
+  });
+
+  it('touches nothing for pdflatex, comments, the body or other packages', () => {
+    const load = '\\usepackage[turkish, bidi=basic, provide=*]{babel}\n';
+    // pdfLaTeX: no replacement at all.
+    assert.equal(rewriteBidi(`\\documentclass{article}\n${load}`, 'pdflatex'), `\\documentclass{article}\n${load}`);
+    // A commented load stays commented.
+    const commented = `% ${load}\\begin{document}\n`;
+    assert.equal(rewriteBidi(commented, 'xelatex'), commented);
+    // After the preamble, a load is not the document's own.
+    const inBody = `\\documentclass{article}\n\\begin{document}\n${load}\\end{document}\n`;
+    assert.equal(rewriteBidi(inBody, 'xelatex'), inBody);
+    // babel-turkish is a different package.
+    const otherPkg = '\\usepackage[bidi=basic]{babel-turkish}\n';
+    assert.equal(rewriteBidi(`\\documentclass{article}\n${otherPkg}`, 'xelatex'), `\\documentclass{article}\n${otherPkg}`);
+    // Already rewritten.
+    const done = DOC('\\usepackage[turkish, bidi=bidi, provide=*]{babel}\n');
+    assert.equal(rewriteBidi(done, 'xelatex'), done);
   });
 });
 

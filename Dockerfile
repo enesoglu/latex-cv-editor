@@ -109,6 +109,7 @@ RUN set -eux; \
       adjustbox \
       arydshln \
       biblatex \
+      bidi \
       changepage \
       collectbox \
       colortbl \
@@ -169,6 +170,7 @@ RUN set -eux; \
       xifthen \
       xmpincl \
       xstring \
+      zref \
       babel-turkish \
       hyphen-turkish; \
     noto_src="/usr/local/texlive/${TL_YEAR}/texmf-dist/fonts/truetype/google/noto"; \

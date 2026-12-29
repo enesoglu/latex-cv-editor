@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { expect, test } from '@playwright/test';
 import {
   dbActiveId,
+  dbMainText,
   dbProject,
   editName,
   menuClick,
@@ -38,6 +39,17 @@ const FONTSPEC_TEX = [
   '\\setmainfont{Noto Sans}',
   '\\begin{document}',
   '\\section*{Elif Kaya}',
+  'ğ ş ı İ ç ö ü Ğ Ş Ç Ö Ü',
+  '\\end{document}',
+  '',
+].join('\n');
+
+const BIDI_TEX = [
+  '\\documentclass[11pt,a4paper]{article}',
+  '\\usepackage{fontspec}',
+  '\\usepackage[turkish, bidi=basic, provide=*]{babel}',
+  '\\begin{document}',
+  '\\section*{Deniz Yılmaz}',
   'ğ ş ı İ ç ö ü Ğ Ş Ç Ö Ü',
   '\\end{document}',
   '',
@@ -267,6 +279,32 @@ test.describe('project actions', () => {
     await page.selectOption('#project-select', { label: 'Second CV' });
     await waitForDb(page, (db) => dbProject(db, projectA)?.engine === 'xelatex');
     expect((await statuses(page)).slice(noticesFrom).some((s) => s.includes('Switched engine'))).toBe(false);
+  });
+
+  test('sends bidi=bidi to the API and keeps bidi=basic in the project', async ({ page }) => {
+    const api = await openApp(page);
+
+    await page.locator('.cm-content').fill(BIDI_TEX);
+    await statusSeen(page, 'Switched engine to xelatex');
+    await page.locator('#recompile-btn').click();
+    await expect(status(page)).toHaveText(
+      'Compiled main.tex successfully. bidi=basic needs LuaLaTeX, so bidi=bidi was used.',
+    );
+
+    const request = api.requests.at(-1);
+    expect(request.manifest.engine).toBe('xelatex');
+    expect(request.body).toContain('bidi=bidi');
+    expect(request.body).not.toContain('bidi=basic');
+
+    // The stored project and the editor keep the user's text.
+    expect(await editorText(page)).toContain('bidi=basic');
+    expect(dbMainText(await readDb(page))).toContain('bidi=basic');
+
+    await page.reload();
+    await expect(status(page)).toHaveText(
+      'Compiled main.tex successfully. bidi=basic needs LuaLaTeX, so bidi=bidi was used.',
+    );
+    expect(await editorText(page)).toContain('bidi=basic');
   });
 
   test('imports a zip archive as a new project, unwrapping its root folder', async ({ page }) => {

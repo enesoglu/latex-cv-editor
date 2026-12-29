@@ -5,6 +5,7 @@ import {
   type CompileResult,
 } from '../api';
 import { CompileCooldown } from '../compileCooldown';
+import { rewriteBidi } from '../latex';
 import type { EditorStore, StatusKind } from './store';
 import { formatDuration } from './updates';
 
@@ -107,11 +108,15 @@ export class CompileController {
         await store.flushPendingSave(true);
         if (!isCurrent()) continue;
         const current = store.state.activeProject!;
+        // babel's bidi=basic stops XeLaTeX; the API copy runs bidi=bidi instead.
+        const main = current.files.find((f) => f.path === current.mainFile);
+        const text = main?.kind === 'text' ? main.text ?? '' : undefined;
+        const bidiRewritten = text !== undefined && rewriteBidi(text, current.engine) !== text;
 
         const res = await compileProject(current);
         if (!isCurrent()) continue;
 
-        this.applyResult(res, current.mainFile);
+        this.applyResult(res, current.mainFile, bidiRewritten);
 
         if (res.pdfBase64 && store.views.preview) {
           try {
@@ -182,7 +187,7 @@ export class CompileController {
     this.store.set({ hasLog: true, compileProblem: { message: problem } });
   }
 
-  private applyResult(res: CompileResult, mainFile: string): void {
+  private applyResult(res: CompileResult, mainFile: string, bidiRewritten = false): void {
     const store = this.store;
 
     store.set({
@@ -193,7 +198,8 @@ export class CompileController {
     });
 
     if (res.ok) {
-      store.status(`Compiled ${store.state.activeProject?.mainFile ?? 'CV'} successfully`, 'ok');
+      const note = bidiRewritten ? '. bidi=basic needs LuaLaTeX, so bidi=bidi was used.' : '';
+      store.status(`Compiled ${store.state.activeProject?.mainFile ?? 'CV'} successfully${note}`, 'ok');
     } else {
       const errCount = res.errors.length;
       const limit = LIMIT_REASONS[res.exitReason];

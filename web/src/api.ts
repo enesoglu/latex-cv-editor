@@ -1,5 +1,6 @@
 import type { LatexEngine, ProjectRecord } from './storage';
 import { parseRetryAfterSec } from './compileCooldown';
+import { rewriteBidi } from './latex';
 
 export interface TemplateFile {
   path: string;
@@ -73,7 +74,10 @@ export async function compileProject(project: ProjectRecord): Promise<CompileRes
   for (const f of project.files) {
     let blob: Blob;
     if (f.kind === 'text') {
-      blob = new Blob([f.text ?? ''], { type: 'text/plain; charset=utf-8' });
+      // Only the copy sent to the API may carry the bidi rewrite; the stored
+      // project, the editor and the exported zip keep the user's text.
+      const text = f.path === project.mainFile ? rewriteBidi(f.text ?? '', project.engine) : f.text ?? '';
+      blob = new Blob([text], { type: 'text/plain; charset=utf-8' });
     } else {
       const copy = f.bytes ? new Uint8Array(f.bytes) : new Uint8Array(0);
       blob = new Blob([copy.buffer], { type: 'application/octet-stream' });
