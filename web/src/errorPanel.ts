@@ -1,4 +1,6 @@
-import type { CompileError, CompileResult } from './api';
+import type { CompileResult } from './api';
+import { say, t, type Text } from './i18n';
+import { countErrors, latexHint, serverText } from './messages';
 
 export interface ErrorPanelOptions {
   rootEl: HTMLElement;
@@ -20,8 +22,8 @@ export class ErrorPanel {
   private collapsed = true;
   private userChoseCollapse = false;
   private showFullLog = false;
-  private lastLog = '';
-  private currentErrors: CompileError[] = [];
+  private lastLog: Text = '';
+  private currentErrors: Array<{ file?: string; line: number; message: Text }> = [];
   private mainFile = '';
   private showLastPreview = false;
 
@@ -33,18 +35,18 @@ export class ErrorPanel {
     this.rootEl.innerHTML = `
       <div class="error-panel-header">
         <div class="error-panel-title">
-          <span class="error-count-badge ok" id="error-count-badge">No errors</span>
+          <span class="error-count-badge ok" id="error-count-badge"></span>
           <span class="log-details"></span>
         </div>
         <div class="error-panel-actions">
-          <button class="btn btn-xs" id="toggle-full-log-btn" type="button" disabled>Show full log</button>
-          <button class="btn btn-xs" id="toggle-error-panel-btn" type="button" aria-controls="error-panel-body" aria-expanded="false">Expand</button>
+          <button class="btn btn-xs" id="toggle-full-log-btn" type="button" disabled></button>
+          <button class="btn btn-xs" id="toggle-error-panel-btn" type="button" aria-controls="error-panel-body" aria-expanded="false"></button>
         </div>
       </div>
       <div class="error-panel-body hidden" id="error-panel-body">
         <div class="error-list" id="error-list"></div>
-        <pre class="full-log-view hidden" id="full-log-view"></pre>
-        <p class="last-preview hidden">The page shows the last version that compiled.</p>
+        <pre class="full-log-view hidden" id="full-log-view" lang="en"></pre>
+        <p class="last-preview hidden"></p>
       </div>
     `;
 
@@ -94,12 +96,12 @@ export class ErrorPanel {
       this.showFullLog = false;
     } else {
       if (!preserveCollapsed) this.collapsed = true;
-      this.showFullLog = this.lastLog.length > 0;
+      this.showFullLog = this.hasLog();
     }
     this.render();
   }
 
-  showServerError(message: string): void {
+  showServerError(message: Text): void {
     const preserveCollapsed = this.userChoseCollapse;
     this.userChoseCollapse = false;
     this.showLastPreview = false;
@@ -129,29 +131,34 @@ export class ErrorPanel {
   }
 
   hasLog(): boolean {
-    return this.lastLog.length > 0;
+    return Boolean(this.lastLog);
+  }
+
+  refreshLanguage(): void {
+    this.render();
   }
 
   private render(): void {
     const count = this.currentErrors.length;
     this.countBadgeEl.textContent =
-      count === 0 ? 'No errors' : count === 1 ? '1 error' : `${count} errors`;
+      count === 0 ? t('errors.none') : countErrors(count);
     this.countBadgeEl.className =
       count === 0 ? 'error-count-badge ok' : 'error-count-badge';
 
     this.rootEl.classList.toggle('collapsed', this.collapsed);
-    this.toggleLogBtn.textContent = !this.collapsed && this.showFullLog ? 'Show errors' : 'Show full log';
+    this.toggleLogBtn.textContent = !this.collapsed && this.showFullLog ? t('errors.showErrors') : t('errors.showLog');
     this.toggleLogBtn.disabled = !this.lastLog;
-    this.toggleCollapseBtn.textContent = this.collapsed ? 'Expand' : 'Collapse';
+    this.toggleCollapseBtn.textContent = this.collapsed ? t('errors.expand') : t('errors.collapse');
     this.toggleCollapseBtn.setAttribute('aria-expanded', String(!this.collapsed));
 
     this.bodyEl.classList.toggle('hidden', this.collapsed);
+    this.lastPreviewEl.textContent = t('errors.lastPreview');
     this.lastPreviewEl.classList.toggle('hidden', !this.showLastPreview);
 
     if (this.showFullLog) {
       this.listEl.classList.add('hidden');
       this.logEl.classList.remove('hidden');
-      this.logEl.textContent = this.lastLog || '(No log output)';
+      this.logEl.textContent = say(this.lastLog) || t('errors.noLog');
     } else {
       this.logEl.classList.add('hidden');
       this.listEl.classList.remove('hidden');
@@ -164,7 +171,7 @@ export class ErrorPanel {
     if (this.currentErrors.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'error-empty';
-      empty.textContent = 'No LaTeX errors.';
+      empty.textContent = t('errors.empty');
       this.listEl.appendChild(empty);
       return;
     }
@@ -176,14 +183,26 @@ export class ErrorPanel {
 
       const lineEl = document.createElement('span');
       lineEl.className = 'error-line';
-      lineEl.textContent = err.line > 0 ? `Line ${err.line}` : 'General';
+      lineEl.textContent = err.line > 0 ? t('errors.line', { line: err.line }) : t('errors.general');
 
       const msgEl = document.createElement('span');
       msgEl.className = 'error-message';
-      msgEl.textContent = err.file && err.file !== this.mainFile ? `${err.file}: ${err.message}` : err.message;
+      const known = typeof err.message === 'string' ? serverText(err.message) : err.message;
+      msgEl.textContent = (err.file && err.file !== this.mainFile ? `${err.file}: ` : '') + say(known);
+      if (typeof known === 'string') msgEl.lang = 'en';
+      const hint = typeof known === 'string' ? latexHint(known, say(this.lastLog)) : '';
+      const textEl = document.createElement('span');
+      textEl.className = 'error-text';
+      textEl.appendChild(msgEl);
+      if (hint) {
+        const hintEl = document.createElement('span');
+        hintEl.className = 'error-hint';
+        hintEl.textContent = hint;
+        textEl.appendChild(hintEl);
+      }
 
       btn.appendChild(lineEl);
-      btn.appendChild(msgEl);
+      btn.appendChild(textEl);
 
       if (err.line > 0) {
         btn.addEventListener('click', () => {

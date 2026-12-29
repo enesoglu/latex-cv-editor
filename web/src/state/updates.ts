@@ -1,4 +1,5 @@
 import type { TemplateInfo } from '../api';
+import { decimal, templateText } from '../i18n';
 import {
   createProjectId,
   type ProjectFile,
@@ -30,7 +31,7 @@ export function projectFromTemplate(tpl: TemplateInfo, customName?: string): Pro
   const now = Date.now();
   return {
     id: createProjectId(),
-    name: customName?.trim() || tpl.name,
+    name: customName?.trim() || (templateText(tpl.id, 'name') ?? tpl.name),
     engine: tpl.defaultEngine,
     mainFile: tpl.mainFile,
     updatedAt: now,
@@ -90,5 +91,5 @@ export function fileByteLength(text: string): number {
 
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
+  return `${decimal(ms / 1000, 1)}s`;
 }

@@ -3,15 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Privacy, cv.enesoglu.com</title>
+    <title data-tr="Gizlilik, cv.enesoglu.com">Privacy, cv.enesoglu.com</title>
     <script src="/theme.js"></script>
+    <script src="/language.js"></script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" sizes="any" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <main class="privacy-page">
+    <main class="privacy-page" lang="en">
       <header>
         <a class="privacy-home" href="/" aria-label="cv, back to the editor"><span class="cv-mark"></span></a>
         <a class="home-link" href="https://enesoglu.com">enesoglu</a>
@@ -28,6 +29,25 @@
       <p>Logs hold the job ID, LaTeX engine, duration, exit status, and byte and page counts. They do <strong>not</strong> hold <code>.tex</code> contents, file names or raw IP addresses. The addresses used for rate limiting are kept in memory as a salted hash.</p>
 
       <p><a class="privacy-back" href="/">Back to the editor</a></p>
+    </main>
+
+    <main class="privacy-page" lang="tr">
+      <header>
+        <a class="privacy-home" href="/" aria-label="cv, düzenleyiciye dön"><span class="cv-mark"></span></a>
+        <a class="home-link" href="https://enesoglu.com">enesoglu</a>
+      </header>
+      <h1>Gizlilik</h1>
+
+      <h2>Dosyaların tarayıcında kalır</h2>
+      <p>CV&apos;lerin, <code>.tex</code> dosyaların ve resimlerin tarayıcının içindeki depolama alanında (<strong>IndexedDB</strong>) durur. Hesap açman gerekmez. Sunucuda veritabanı yoktur.</p>
+
+      <h2>PDF oluşturduğunda ne olur</h2>
+      <p><strong>PDF oluştur</strong> düğmesine veya <code>Ctrl+S</code> tuşlarına bastığında proje dosyaların sunucuya gönderilir. Dosyalar bellekteki geçici bir klasöre yazılır ve PDF, internete erişimi olmayan ayrı bir alanda hazırlanır. İşlem bitince veya süresi dolunca dosyalar hemen silinir. PDF tarayıcına geri gelir.</p>
+
+      <h2>Sunucu neleri kaydeder</h2>
+      <p>Kayıtlarda işlem numarası, kullanılan PDF motoru, süre, sonuç, dosya boyutu ve sayfa sayısı bulunur. <code>.tex</code> dosyalarının içeriği, dosya adları ve açık IP adresleri <strong>kaydedilmez</strong>. Çok sık kullanımı sınırlamak için gereken adresler yalnızca bellekte, geri okunamayacak biçimde şifrelenmiş olarak tutulur.</p>
+
+      <p><a class="privacy-back" href="/">Düzenleyiciye dön</a></p>
     </main>
   </body>
 </html>

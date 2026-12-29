@@ -723,7 +723,7 @@ test('keeps the last PDF and its download bytes when a replacement cannot render
   const sheet = page.locator('.pdf-page-wrap').first();
   const width = (await sheet.boundingBox()).width;
   await page.locator('#pdf-zoom-in').click();
-  await expect.poll(async () => (await sheet.boundingBox()).width).toBeGreaterThan(width);
+  await expect.poll(async () => (await sheet.boundingBox())?.width ?? 0).toBeGreaterThan(width);
   await page.locator('#pdf-download-btn').click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),

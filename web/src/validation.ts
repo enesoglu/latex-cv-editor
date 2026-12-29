@@ -1,3 +1,5 @@
+import { decimal, t } from './i18n.ts';
+
 export const MAX_REQUEST_BYTES = 10 * 1024 * 1024;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
 export const MAX_FILES = 50;
@@ -42,31 +44,31 @@ export function isBinaryAsset(path: string): boolean {
 }
 
 export function validateRelativePath(rel: string): string | null {
-  if (!rel) return 'File path must not be empty.';
-  if (rel.includes('\0')) return 'File path contains invalid null byte.';
-  if (rel.includes('\\')) return 'Use forward slashes (/) in file paths.';
-  if (rel.includes(':')) return 'File path must not contain colons.';
+  if (!rel) return t('path.empty');
+  if (rel.includes('\0')) return t('path.null');
+  if (rel.includes('\\')) return t('path.backslash');
+  if (rel.includes(':')) return t('path.colon');
   if (rel.startsWith('/') || rel.endsWith('/')) {
-    return 'File path must be relative without leading or trailing slash.';
+    return t('path.absolute');
   }
-  if (rel.includes('//')) return 'File path must not contain empty segments.';
+  if (rel.includes('//')) return t('path.emptySegment');
 
   const segments = rel.split('/');
   if (segments.length > MAX_PATH_DEPTH) {
-    return `Path depth (${segments.length}) exceeds maximum (${MAX_PATH_DEPTH}).`;
+    return t('path.depth', { depth: segments.length, max: MAX_PATH_DEPTH });
   }
   for (const seg of segments) {
     if (!seg || seg === '.' || seg === '..' || seg.includes('..')) {
-      return `Unsafe path segment "${seg}".`;
+      return t('path.unsafe', { name: seg });
     }
     if (seg.startsWith('.')) {
-      return `Dotfiles and hidden folders are not allowed ("${seg}").`;
+      return t('path.hidden', { name: seg });
     }
   }
 
   const ext = getExtension(rel);
   if (!ext || (!TEXT_EXTENSIONS.has(ext) && !BINARY_EXTENSIONS.has(ext))) {
-    return `Unsupported extension "${ext || '(none)'}". Allowed: .tex, .cls, .sty, .bib, .png, .jpg, .jpeg, .pdf.`;
+    return t('path.type', { extension: ext || t('path.noType') });
   }
   return null;
 }
@@ -75,15 +77,15 @@ export function validateMainTexPath(path: string): string | null {
   const err = validateRelativePath(path);
   if (err) return err;
   if (getExtension(path) !== '.tex') {
-    return 'Main file must have a .tex extension.';
+    return t('path.mainType');
   }
   return null;
 }
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1024 * 1024) return `${decimal(bytes / 1024, 1)} KB`;
+  return `${decimal(bytes / (1024 * 1024), 2)} MB`;
 }
 
 export interface ProjectLimitsDisplay {
@@ -99,9 +101,9 @@ export function formatLimitSize(bytes: number): string {
   if (bytes < 1024 * 1024) return formatBytes(bytes);
   const mb = bytes / (1024 * 1024);
   if (bytes > MAX_REQUEST_BYTES && mb.toFixed(1) === '10.0') {
-    return (Math.ceil(mb * 10) / 10).toFixed(1);
+    return decimal(Math.ceil(mb * 10) / 10, 1);
   }
-  return mb.toFixed(1);
+  return decimal(mb, 1);
 }
 
 export function formatProjectLimits(
@@ -119,17 +121,17 @@ export function formatProjectLimits(
   const overLimit = overFiles || overSize;
   const overheadOnly = overSize && totalBytes <= MAX_REQUEST_BYTES;
   const reason = overFiles && overSize
-    ? 'Over file and size limits'
+    ? t('files.overBoth')
     : overFiles
-      ? 'Over file limit'
+      ? t('files.overCount')
       : overheadOnly
-        ? 'Over size limit (includes request overhead)'
+        ? t('files.overRequest')
         : overSize
-          ? 'Over size limit'
+          ? t('files.overSize')
           : '';
   return {
-    countText: `${fileCount} of ${MAX_FILES} files`,
-    sizeText: `${formatLimitSize(totalBytes)} of 10 MB`,
+    countText: t('files.count', { count: fileCount, max: MAX_FILES }),
+    sizeText: t('files.size', { size: formatLimitSize(totalBytes) }),
     overFiles,
     overSize,
     overLimit,

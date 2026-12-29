@@ -1,8 +1,10 @@
 import { basicSetup } from 'codemirror';
-import { EditorState, Prec, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
+import { getLanguage } from './i18n';
+import { editorPhrases } from './locales/tr';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 
 export interface LatexEditorOptions {
@@ -53,9 +55,14 @@ const latexHighlight = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--quiet)' },
 ]);
 
+function phrases(): Extension {
+  return getLanguage() === 'tr' ? EditorState.phrases.of(editorPhrases) : [];
+}
+
 export class LatexEditor {
   private view: EditorView;
   private readonly extensions: Extension[];
+  private readonly phrases = new Compartment();
 
   constructor(opts: LatexEditorOptions) {
     const saveKeymap = Prec.highest(
@@ -83,9 +90,17 @@ export class LatexEditor {
     ];
 
     this.view = new EditorView({
-      state: EditorState.create({ extensions: this.extensions }),
+      state: this.createState(''),
       parent: opts.parent,
     });
+  }
+
+  private createState(doc: string): EditorState {
+    return EditorState.create({ doc, extensions: [this.extensions, this.phrases.of(phrases())] });
+  }
+
+  refreshLanguage(): void {
+    this.view.dispatch({ effects: this.phrases.reconfigure(phrases()) });
   }
 
   getContent(): string {
@@ -93,7 +108,7 @@ export class LatexEditor {
   }
 
   setContent(text: string): void {
-    this.view.setState(EditorState.create({ doc: text, extensions: this.extensions }));
+    this.view.setState(this.createState(text));
     // The scroller keeps the position of the previous document otherwise.
     this.view.scrollDOM.scrollTop = 0;
   }

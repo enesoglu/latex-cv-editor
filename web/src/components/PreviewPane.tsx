@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { getLanguage, say, t } from '../i18n';
 import { PdfPreview } from '../pdfPreview';
 import { isOutdated } from '../state/updates';
 import { useEditorState, useStore } from './useStore';
@@ -25,15 +26,16 @@ export function PreviewPane() {
     };
   }, [store]);
 
+  const language = getLanguage();
   const { activeProject, compiling, compileProblem, shownPdf } = state;
   useEffect(() => {
     store.views.preview?.setEmptyMessage(
-      compiling ? 'Compiling your CV...'
-        : compileProblem?.details ? 'Your CV has an error, so there is no PDF yet. Fix it and click Recompile.'
-        : compileProblem ? `There is no PDF yet. ${compileProblem.message}`
-        : 'Press Ctrl+S or click Recompile to generate a PDF.',
+      compiling ? t('pdf.waiting')
+        : compileProblem?.details ? t('pdf.hasError')
+        : compileProblem ? t('pdf.none', { reason: say(compileProblem.message) })
+        : t('pdf.start'),
     );
-  }, [store, compiling, compileProblem]);
+  }, [store, compiling, compileProblem, language]);
 
   const outdated = shownPdf && activeProject && isOutdated(shownPdf.source, activeProject);
 
@@ -42,10 +44,10 @@ export function PreviewPane() {
       {warningSlot && createPortal(
         <>
           <p className="page-warning" id="pdf-outdated" hidden={!outdated}>
-            PDF is out of date
+            {t('pdf.outdated')}
           </p>
           <p className="page-warning" id="page-warning" hidden={!shownPdf?.pageWarning}>
-            <span aria-hidden="true">⚠ </span>CV is more than one page
+            <span aria-hidden="true">⚠ </span>{t('pdf.long')}
           </p>
         </>,
         warningSlot,

@@ -1,8 +1,11 @@
 import { fetchTemplates, type TemplateInfo } from '../api';
 import { LatexEditor } from '../editor';
 import { ErrorPanel } from '../errorPanel';
+import { getLanguage, setLanguage, t, type Language, type Text } from '../i18n';
 import { detectEngine } from '../latex';
+import { reasonOf } from '../messages';
 import { PdfPreview } from '../pdfPreview';
+import { savePreference } from '../preference';
 import {
   adoptProject,
   cloneProjectFiles,
@@ -34,7 +37,7 @@ export type StatusKind = 'neutral' | 'ok' | 'error';
 interface ShownPdf {
   bytes: Uint8Array;
   filename: string;
-  details: string;
+  details: Text;
   pageWarning: boolean;
   /** The project as it was compiled. */
   source: ProjectRecord;
@@ -48,20 +51,20 @@ export interface EditorState {
   activeFilePath: string | null;
   compiling: boolean;
   shownPdf: ShownPdf | null;
-  statusText: string;
+  statusText: Text;
   statusKind: StatusKind;
-  saveError: string;
+  saveError: Text;
   saving: boolean;
-  compileProblem: { message: string; details?: string } | null;
+  compileProblem: { message: Text; details?: Text } | null;
   /** The status line speaks about the last compile, which `compileProblem` already sums up. */
   statusFromCompile: boolean;
   hasLog: boolean;
   templateModalOpen: boolean;
   cooldownActive: boolean;
   recompileLabel: string;
-  notice: string;
+  notice: Text;
   liveNoticeId: number | null;
-  liveText: string;
+  liveText: Text;
   liveKind: StatusKind;
   liveId: number;
   zoomLabel: string;
@@ -84,7 +87,7 @@ const initialState: EditorState = {
   activeFilePath: null,
   compiling: false,
   shownPdf: null,
-  statusText: 'Initializing...',
+  statusText: () => t('status.starting'),
   statusKind: 'neutral',
   saveError: '',
   saving: false,
@@ -93,14 +96,19 @@ const initialState: EditorState = {
   hasLog: false,
   templateModalOpen: false,
   cooldownActive: false,
-  recompileLabel: 'Recompile',
+  recompileLabel: t('bar.compile'),
   notice: '',
   liveNoticeId: null,
-  liveText: 'Initializing...',
+  liveText: () => t('status.starting'),
   liveKind: 'neutral',
   liveId: 0,
-  zoomLabel: 'Fit',
+  zoomLabel: t('pdf.fit'),
 };
+
+/** Lower case without accents, for a download name: "Özgeçmişim" becomes "ozgecmisim". */
+function plainLetters(name: string): string {
+  return name.toLocaleLowerCase(getLanguage()).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
+}
 
 type Listener = () => void;
 
@@ -121,7 +129,7 @@ export class EditorStore {
   private saveTimers = new Map<string, number>();
   private dirty = new Map<string, ProjectRecord>();
   private writes = new Map<string, Promise<void>>();
-  private saveErrors = new Map<string, string>();
+  private saveErrors = new Map<string, Text>();
   private deletions = new Map<string, Promise<boolean>>();
   private initChain: Promise<void> = Promise.resolve();
   private pointerWrite: Promise<void> = Promise.resolve();
@@ -179,7 +187,7 @@ export class EditorStore {
     this.set({ notice: '', liveNoticeId: null });
   }
 
-  status(text: string, kind: StatusKind = 'neutral', fromCompile = false): void {
+  status(text: Text, kind: StatusKind = 'neutral', fromCompile = false): void {
     this.set({
       statusText: text,
       statusKind: kind,
@@ -192,7 +200,7 @@ export class EditorStore {
   }
 
   /** Shows a short visible confirmation that clears itself after ~4 s; errors stay. */
-  confirm(text: string, kind: StatusKind = 'ok', error = ''): void {
+  confirm(text: Text, kind: StatusKind = 'ok', error: Text = ''): void {
     this.stopNoticeTimer();
     const liveId = this.state.liveId + 1;
     this.set({
@@ -213,6 +221,18 @@ export class EditorStore {
     if (this.state.zoomLabel !== zoomLabel) {
       this.set({ zoomLabel });
     }
+  }
+
+  setLanguage(language: Language): void {
+    setLanguage(language);
+    savePreference('latex-cv-editor:language', language);
+    document.documentElement.lang = language;
+    this.views.editor?.refreshLanguage();
+    this.views.preview?.refreshLanguage();
+    this.views.errors?.refreshLanguage();
+    this.compile.syncCooldownState();
+    // A new snapshot, so that every component renders its texts again.
+    this.set({});
   }
 
   // --- lifecycle -------------------------------------------------------------
@@ -258,7 +278,7 @@ export class EditorStore {
       this.publishSaveError();
       if (projects.length === 0) {
         const seedTpl = this.state.templates[0] ?? FALLBACK_TEMPLATE;
-        const seeded = projectFromTemplate(seedTpl, seedTpl.name);
+        const seeded = projectFromTemplate(seedTpl);
         this.dirty.set(seeded.id, seeded);
         await this.flushProject(seeded.id);
         if (generation !== this.generation) return;
@@ -271,8 +291,7 @@ export class EditorStore {
       await this.openProject(initial.id, true);
     } catch (err) {
       if (generation !== this.generation) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      this.status(`Initialization error: ${msg}`, 'error');
+      this.status(() => t('status.startFailed', { reason: reasonOf(err) }), 'error');
     }
   }
 
@@ -361,10 +380,10 @@ export class EditorStore {
           const shouldConfirm = !this.dirty.has(id) && this.announceSave.delete(id);
           const confirmSaved = this.mounted && shouldConfirm && (hadSaveError || this.state.activeProject?.id === id);
           this.publishSaveError();
-          if (confirmSaved) this.confirm('Saved locally');
+          if (confirmSaved) this.confirm(() => t('save.done'));
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          this.saveErrors.set(id, `Could not save "${project.name}": ${msg}. Changes kept in this tab; retry with Ctrl+S.`);
+          const { name } = project;
+          this.saveErrors.set(id, () => t('save.failed', { name, reason: reasonOf(err) }));
           this.announceSave.add(id);
           this.publishSaveError();
           // A later edit gets its own attempt; a failed revision waits for a retry.
@@ -383,7 +402,7 @@ export class EditorStore {
    */
   private keepAsCopy(id: string): string {
     const mine = this.dirty.get(id)!;
-    const copy = { ...mine, id: createProjectId(), name: `${mine.name} (this tab)` };
+    const copy = { ...mine, id: createProjectId(), name: t('save.otherTabName', { name: mine.name }) };
     this.cancelSaveTimer(id);
     this.dirty.delete(id);
     this.stale.delete(id);
@@ -394,7 +413,7 @@ export class EditorStore {
     const projects = this.includeProject(this.state.projects.filter((p) => p.id !== id), copy);
     this.set({ projects, ...(active && { activeProject: copy }) });
     if (active) {
-      this.status(`"${mine.name}" was changed in another tab. Your version is now "${copy.name}".`, 'error');
+      this.status(() => t('save.otherTab', { name: mine.name, copy: copy.name }), 'error');
       this.pointerWrite = this.pointerWrite.then(() => setActiveProjectId(copy.id)).catch(() => {});
     }
     // Bring the other tab's version back into the list.
@@ -454,11 +473,11 @@ export class EditorStore {
       if (isCurrent()) await setActiveProjectId(projectId);
     });
     this.pointerWrite = write.catch(() => {});
-    let pointerError = '';
+    let pointerError: Text = '';
     try {
       await write;
     } catch (err) {
-      pointerError = `Could not save the active project selection: ${err instanceof Error ? err.message : String(err)}`;
+      pointerError = () => t('project.selectFailed', { reason: reasonOf(err) });
     }
     if (!isCurrent()) return;
     const active = this.state.projects.find((p) => p.id === projectId)!;
@@ -483,7 +502,7 @@ export class EditorStore {
       this.status(pointerError, 'error');
       return;
     }
-    this.status(`Loaded project "${active.name}"`);
+    this.status(() => t('project.loaded', { name: active.name }));
 
     if (autoCompile) {
       // Let the "Loaded project" status commit before the auto-compile
@@ -528,7 +547,7 @@ export class EditorStore {
     if (!next || next === proj.name) return false;
     const updated = { ...proj, name: next, updatedAt: Date.now() };
     this.updateProject(updated);
-    this.status(`Renamed project to "${next}"`, 'ok');
+    this.status(() => t('project.renamed', { name: next }), 'ok');
     await this.flushProject(proj.id, true);
     return true;
   }
@@ -538,7 +557,7 @@ export class EditorStore {
     if (!proj) return;
     const copy: ProjectRecord = {
       id: createProjectId(),
-      name: `${proj.name} (Copy)`,
+      name: t('project.copyName', { name: proj.name }),
       engine: proj.engine,
       mainFile: proj.mainFile,
       updatedAt: Date.now(),
@@ -559,7 +578,7 @@ export class EditorStore {
     this.deletions.delete(id);
     if (generation !== this.generation) return;
     if (!deleted) {
-      this.status(`Could not delete "${proj.name}" from browser storage.`, 'error');
+      this.status(() => t('project.deleteFailed', { name: proj.name }), 'error');
       if (this.dirty.has(id)) this.scheduleSave(id);
       return;
     }
@@ -610,7 +629,7 @@ export class EditorStore {
     if (proj.engine === next) return;
     const updated = { ...proj, engine: next, updatedAt: Date.now() };
     this.updateProject(updated);
-    this.confirm(`Switched engine to ${next}`, 'neutral');
+    this.confirm(() => t('project.engine', { engine: next }), 'neutral');
     await this.flushProject(proj.id, true);
   }
 
@@ -625,7 +644,7 @@ export class EditorStore {
       return;
     }
     if (generation !== this.generation) return;
-    const baseTitle = file.name.replace(/\.(zip|tex)$/i, '') || 'Imported CV';
+    const baseTitle = file.name.replace(/\.(zip|tex)$/i, '') || t('project.importedName');
 
     if (lower.endsWith('.zip')) {
       const imported = importProjectZip(buf);
@@ -639,7 +658,7 @@ export class EditorStore {
       };
       await this.addProject(proj);
       if (generation === this.generation && this.state.activeProject?.id === proj.id) {
-        this.status(`Imported "${proj.name}" (${proj.files.length} files)`, 'ok');
+        this.status(() => t('project.imported', { name: proj.name, count: proj.files.length }), 'ok');
       }
       return;
     }
@@ -668,12 +687,12 @@ export class EditorStore {
       };
       await this.addProject(proj);
       if (generation === this.generation && this.state.activeProject?.id === proj.id) {
-        this.status(`Imported "${mainFile}" as new project`, 'ok');
+        this.status(() => t('project.importedTex', { name: mainFile }), 'ok');
       }
       return;
     }
 
-    throw new Error('Please choose a .zip archive or a .tex file.');
+    throw new Error(t('project.importType'));
   }
 
   exportZip(): void {
@@ -688,15 +707,15 @@ export class EditorStore {
       const a = document.createElement('a');
       a.href = url;
       const safeName =
-        current.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cv-project';
+        plainLetters(current.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cv-project';
       a.download = `${safeName}.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      this.confirm(`Exported ${safeName}.zip`, 'ok');
+      this.confirm(() => t('project.exported', { name: safeName }), 'ok');
     } catch (err) {
-      this.status(`Export failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      this.status(() => t('project.exportFailed', { reason: reasonOf(err) }), 'error');
     }
   }
 
@@ -770,11 +789,11 @@ export class EditorStore {
       return;
     }
     if (!isTextFile(raw)) {
-      this.status('New blank files must end with .tex, .cls, .sty, or .bib.', 'error');
+      this.status(() => t('files.newType'), 'error');
       return;
     }
     if (proj.files.some((f) => f.path === raw)) {
-      this.status(`File "${raw}" already exists.`, 'error');
+      this.status(() => t('files.exists', { name: raw }), 'error');
       return;
     }
 
@@ -787,7 +806,7 @@ export class EditorStore {
     };
     const updated = withFiles(proj, [...proj.files, entry]);
     this.updateProject(updated, {}, entry);
-    this.confirm(`Created ${raw}`, 'ok');
+    this.confirm(() => t('files.created', { name: raw }), 'ok');
     await this.flushProject(proj.id, true);
   }
 
@@ -805,11 +824,11 @@ export class EditorStore {
       return;
     }
     if (proj.files.some((f) => f.path === next)) {
-      this.status(`File "${next}" already exists.`, 'error');
+      this.status(() => t('files.exists', { name: next }), 'error');
       return;
     }
     if (oldPath === proj.mainFile && !next.toLowerCase().endsWith('.tex')) {
-      this.status('Main file must keep a .tex extension.', 'error');
+      this.status(() => t('files.mainType'), 'error');
       return;
     }
 
@@ -819,7 +838,7 @@ export class EditorStore {
       updated.updatedAt = Date.now();
     }
     this.updateProject(updated, {}, updated.files.find((f) => f.path === next));
-    this.confirm(`Renamed ${oldPath} to ${next}`, 'ok');
+    this.confirm(() => t('files.renamed', { from: oldPath, to: next }), 'ok');
     await this.flushProject(proj.id, true);
   }
 
@@ -835,7 +854,7 @@ export class EditorStore {
     if (proj.mainFile === path) return;
     const updated = { ...proj, mainFile: path, updatedAt: Date.now() };
     this.updateProject(updated);
-    this.confirm(`Set ${path} as main entry file`, 'ok');
+    this.confirm(() => t('files.mainSet', { name: path }), 'ok');
     await this.flushProject(proj.id, true);
   }
 
@@ -849,13 +868,13 @@ export class EditorStore {
     if (proj.mainFile === path || path.toLowerCase().endsWith('.tex')) {
       const fallbackTex = remaining.find((f) => f.path.toLowerCase().endsWith('.tex'));
       if (!fallbackTex) {
-        this.status('Project must keep at least one .tex file.', 'error');
+        this.status(() => t('files.lastTex'), 'error');
         return;
       }
       if (proj.mainFile === path) mainFile = fallbackTex.path;
     }
     this.updateProject({ ...withFiles(proj, remaining), mainFile }, {}, remaining.find((f) => f.path === mainFile));
-    this.confirm(`Deleted ${path}`, 'ok');
+    this.confirm(() => t('files.deleted', { name: path }), 'ok');
     await this.flushProject(proj.id, true);
   }
 
@@ -865,7 +884,7 @@ export class EditorStore {
     const generation = this.generation;
     const selection = this.selectionVersion;
     const stillSelected = () => this.selectionVersion === selection;
-    let uploadError = '';
+    let uploadError: Text = '';
     const entries = new Map<string, ProjectFile>();
     const paths = new Set(proj.files.map((file) => file.path));
 
@@ -873,15 +892,15 @@ export class EditorStore {
       const rawName = file.name.replace(/\\/g, '/').split('/').pop() ?? file.name;
       const relErr = validateRelativePath(rawName);
       if (relErr) {
-        uploadError = `Skipped "${file.name}": ${relErr}`;
+        uploadError = () => t('files.skipped', { name: file.name, reason: relErr });
         continue;
       }
       if (file.size > MAX_ASSET_BYTES) {
-        uploadError = `Skipped "${rawName}": exceeds 5 MB limit`;
+        uploadError = () => t('files.skippedSize', { name: rawName });
         continue;
       }
       if (!paths.has(rawName) && paths.size >= MAX_FILES) {
-        uploadError = `Cannot add "${rawName}": max ${MAX_FILES} files per project`;
+        uploadError = () => t('files.tooMany', { name: rawName, max: MAX_FILES });
         break;
       }
 
@@ -890,7 +909,7 @@ export class EditorStore {
         buf = new Uint8Array(await file.arrayBuffer());
       } catch {
         if (generation !== this.generation) return;
-        uploadError = `Could not read "${rawName}".`;
+        uploadError = () => t('files.unreadable', { name: rawName });
         continue;
       }
       if (generation !== this.generation || !this.canOpen(proj.id)) return;
@@ -922,12 +941,12 @@ export class EditorStore {
     for (const entry of entries.values()) {
       const original = proj.files.find((f) => f.path === entry.path);
       if (current.files.find((f) => f.path === entry.path) !== original) {
-        uploadError = `Skipped "${entry.path}": it changed while the upload was being read.`;
+        uploadError = () => t('files.skippedChanged', { name: entry.path });
         continue;
       }
       const existingIdx = files.findIndex((f) => f.path === entry.path);
       if (existingIdx === -1 && files.length >= MAX_FILES) {
-        uploadError = `Cannot add "${entry.path}": max ${MAX_FILES} files per project`;
+        uploadError = () => t('files.tooMany', { name: entry.path, max: MAX_FILES });
         break;
       }
       if (existingIdx >= 0) {
@@ -943,7 +962,7 @@ export class EditorStore {
       const updated = withFiles(current, files);
       if (stillSelected()) {
         this.updateProject(updated, {}, lastAdded);
-        this.confirm(`Added ${added} file${added === 1 ? '' : 's'} to project`, 'ok', uploadError);
+        this.confirm(() => added === 1 ? t('files.addedOne') : t('files.addedMany', { count: added }), 'ok', uploadError);
       } else {
         if (this.state.activeProject?.id === current.id) {
           const path = this.state.activeFilePath;

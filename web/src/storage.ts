@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 export type LatexEngine = 'pdflatex' | 'xelatex';
 
 export interface ProjectFile {
@@ -55,8 +57,8 @@ function openDB(): Promise<IDBDatabase> {
       window.clearTimeout(timeout);
       reject(err);
     };
-    const timeout = window.setTimeout(() => fail(new Error('Browser storage did not respond. Try again.')), 10_000);
-    req.onblocked = () => fail(new Error('Browser storage is blocked. Close other tabs using this app and try again.'));
+    const timeout = window.setTimeout(() => fail(new Error(t('storage.timeout'))), 10_000);
+    req.onblocked = () => fail(new Error(t('storage.blocked')));
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_PROJECTS)) {
@@ -87,14 +89,14 @@ function openDB(): Promise<IDBDatabase> {
       }
       resolve(connection);
     };
-    req.onerror = () => fail(req.error ?? new Error('Failed to open IndexedDB'));
+    req.onerror = () => fail(req.error ?? new Error(t('storage.open')));
   });
 }
 
 function txDone(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    tx.onabort = () => reject(tx.error ?? new Error(t('storage.aborted')));
   });
 }
 

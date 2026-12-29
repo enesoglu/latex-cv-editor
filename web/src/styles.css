@@ -273,6 +273,8 @@ summary::-webkit-details-marker { display: none; }
 .error-item:focus-visible { outline-offset: -3px; }
 .error-line { min-width: 76px; font-weight: 800; }
 .error-message { overflow-wrap: anywhere; white-space: pre-wrap; }
+.error-text { display: grid; gap: 4px; min-width: 0; }
+.error-hint { color: var(--quiet); font-size: 15px; }
 .last-preview { margin: 20px 0 16px; color: var(--quiet); font-size: 15px; }
 .full-log-view { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
 
@@ -404,6 +406,7 @@ summary::-webkit-details-marker { display: none; }
   ::view-transition-new(root) { animation: none; }
 }
 
+:root[lang='tr'] .privacy-page[lang='en'], :root:not([lang='tr']) .privacy-page[lang='tr'] { display: none; }
 .privacy-page { max-width: 1440px; margin: 0 auto; padding: 0 clamp(20px, 5vw, 72px) 72px; }
 .privacy-page header { display: flex; align-items: center; justify-content: space-between; height: 77px; }
 .privacy-home { display: grid; place-items: center start; min-width: 44px; min-height: 44px; }
