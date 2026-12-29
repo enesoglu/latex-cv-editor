@@ -66,6 +66,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# Install pinned TeX Live plus the CV packages, and Noto Sans with it: tlmgr
+# cannot download without wget and xz-utils (both are purged at the end of
+# this step), so the ~91 MB noto package is installed, stripped to its four
+# Regular/Bold/Italic/BoldItalic Noto Sans faces plus the OFL licence in
+# texmf-local, and removed again, all before the layer is committed.
 RUN set -eux; \
     mkdir -p /tmp/install-tl; \
     cd /tmp/install-tl; \
@@ -166,6 +171,19 @@ RUN set -eux; \
       xstring \
       babel-turkish \
       hyphen-turkish; \
+    noto_src="/usr/local/texlive/${TL_YEAR}/texmf-dist/fonts/truetype/google/noto"; \
+    noto_dst="/usr/local/texlive/texmf-local/fonts/truetype/noto"; \
+    "${ARCH_BIN}/tlmgr" install --with-doc noto; \
+    mkdir -p "${noto_dst}"; \
+    cp "${noto_src}/NotoSans-Regular.ttf" \
+       "${noto_src}/NotoSans-Bold.ttf" \
+       "${noto_src}/NotoSans-Italic.ttf" \
+       "${noto_src}/NotoSans-BoldItalic.ttf" \
+       "${noto_dst}/"; \
+    noto_ofl="$(find "/usr/local/texlive/${TL_YEAR}/texmf-dist/doc/fonts/noto" -maxdepth 1 -type f -iname 'LICENSE_OFL*')"; \
+    [ -n "${noto_ofl}" ]; \
+    cp ${noto_ofl} "${noto_dst}/"; \
+    "${ARCH_BIN}/tlmgr" remove noto; \
     "${ARCH_BIN}/fmtutil-sys" --byfmt pdflatex; \
     "${ARCH_BIN}/fmtutil-sys" --byfmt xelatex; \
     if [ -f "/usr/local/texlive/${TL_YEAR}/texmf-var/fonts/conf/texlive-fontconfig.conf" ]; then \
@@ -180,7 +198,17 @@ RUN set -eux; \
         '</fontconfig>' \
         > /etc/fonts/conf.d/09-texlive.conf; \
     fi; \
+    printf '%s\n' \
+      '<?xml version="1.0"?>' \
+      '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">' \
+      '<fontconfig>' \
+      '  <dir>/usr/local/texlive/texmf-local/fonts/truetype</dir>' \
+      '</fontconfig>' \
+      > /etc/fonts/conf.d/10-texmf-local.conf; \
     fc-cache -f; \
+    for face in Regular Bold Italic BoldItalic; do \
+      fc-list | grep "/NotoSans-${face}.ttf:" > /dev/null; \
+    done; \
     rm -rf /tmp/install-tl \
            "/usr/local/texlive/${TL_YEAR}/tlpkg/backups"/* \
            "/usr/local/texlive/${TL_YEAR}/texmf-dist/doc" \
