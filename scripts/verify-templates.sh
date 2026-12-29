@@ -60,7 +60,7 @@ def compile_template(tpl, engine, ip_suffix):
 ip_idx = 10
 for tpl in templates:
     engines = [tpl["defaultEngine"]]
-    if tpl["id"] != "unicode-xelatex" and "xelatex" not in engines:
+    if "xelatex" not in engines:
         engines.append("xelatex")
 
     for eng in engines:

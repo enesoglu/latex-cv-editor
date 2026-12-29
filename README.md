@@ -49,12 +49,16 @@ Write `.tex` files in a browser-based **CodeMirror 6** workspace, store multi-fi
 
 ## Bundled CV Templates
 
+All six templates share one style file, [`cvstyle.sty`](templates/shared/cvstyle.sty), and one set of commands. Changing the `design` word in `main.tex` changes the look and keeps the text. The commands and options are in [`templates/README.md`](templates/README.md).
+
 | Template ID | Name | Default Engine | Description |
 | :--- | :--- | :--- | :--- |
-| [`minimal-ats`](templates/minimal-ats/main.tex) | Minimal ATS Resume | `pdflatex` | Clean single-page ATS-friendly engineering resume using standard LaTeX packages. |
-| [`moderncv-classic`](templates/moderncv-classic/main.tex) | ModernCV Classic | `pdflatex` | Classic ModernCV 2.x two-column layout with crisp typography and clean section styling. |
-| [`academic-cv`](templates/academic-cv/main.tex) | Academic & Research CV | `pdflatex` | Structured curriculum vitae with Education, Publications, Research Experience, Teaching, and Grants. |
-| [`unicode-xelatex`](templates/unicode-xelatex/main.tex) | Unicode Multilingual CV (XeLaTeX) | `xelatex` | UTF-8 OpenType font template with `fontspec` and Source Sans 3 for Turkish and international characters. |
+| [`minimal-ats`](templates/minimal-ats/main.tex) | Simple | `pdflatex` | One page, one column, clear section lines. The recommended first choice. |
+| [`turkce-ozgecmis`](templates/turkce-ozgecmis/main.tex) | Türkçe Özgeçmiş | `pdflatex` | Turkish headings and notes, room for a photo. |
+| [`first-job`](templates/first-job/main.tex) | First Job | `pdflatex` | For students and new graduates. School and projects come first. |
+| [`professional`](templates/professional/main.tex) | Professional | `pdflatex` | For people with several years of work. Dates in their own column. |
+| [`sidebar`](templates/sidebar/main.tex) | Two Columns | `pdflatex` | Color, a side column and room for a photo. |
+| [`academic-cv`](templates/academic-cv/main.tex) | Academic | `pdflatex` | For researchers and teachers. Publications are numbered. |
 
 ## Architecture
 

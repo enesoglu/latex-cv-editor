@@ -1,0 +1,73 @@
+% Türkçe özgeçmiş: Türkiye'deki iş başvuruları için. Fotoğraf isteğe bağlıdır.
+%
+% Nasıl kullanılır?
+%  1. { ile } arasındaki yazıları değiştir. \ ile başlayan kelimelere dokunma.
+%  2. Gerekmeyen alanı boş bırak, örneğin \linkedin{}, ya da satırı tamamen sil.
+%  3. Yüzde işaretiyle başlayan satırlar sana nottur, PDF'te görünmez.
+%  4. Başka bir görünüm için aşağıdaki design kelimesini değiştir. Yazdıkların aynı kalır.
+%     design: simple, graduate, professional, sidebar, formal, academic
+%     color:  black, blue, teal, green, red, purple
+
+\documentclass{article}
+\usepackage[design=formal, color=blue]{cvstyle}
+\begin{document}
+
+% ---------- Sen ----------
+\name{Elif Örnek}
+\jobtitle{Muhasebe Uzmanı}
+\email{elif.ornek@example.com}
+\phone{+90 555 000 00 00}
+\location{Çankaya, Ankara}
+\linkedin{linkedin.com/in/elif-ornek}
+% Fotoğraf (isteğe bağlı): photo.jpg gibi bir dosya yükle, sonra adını buraya yaz.
+\photo{}
+\makeheader
+
+% ---------- Kendini iki üç cümleyle anlat ----------
+\section{Özet}
+Üretim ve perakende şirketlerinde altı yıl çalışmış muhasebe uzmanı. Ay sonu kapanışı, e-fatura ve stok takibi konularında deneyimli. Düzenli çalışır, işini zamanında bitirir.
+
+% ---------- İşler, en yenisi en üstte ----------
+% \entry{Görev}{Şirket}{Şehir}{Tarih}
+\section{İş Deneyimi}
+
+\entry{Muhasebe Uzmanı}{Örnek Gıda A.Ş.}{Ankara}{03/2022 – Günümüz}
+\begin{itemize}
+  \item Aylık ortalama 1.200 faturanın kaydını ve kontrolünü yapıyor.
+  \item Ay sonu kapanış süresini 9 günden 4 güne indirdi.
+  \item Cari hesap farklarını %60 azalttı.
+\end{itemize}
+
+\entry{Muhasebe Elemanı}{Deneme Mağazacılık Ltd. Şti.}{Eskişehir}{07/2019 – 02/2022}
+\begin{itemize}
+  \item 12 mağazanın kasa ve banka hareketlerini takip etti.
+  \item E-fatura sistemine geçişte görev aldı, 5 çalışana eğitim verdi.
+\end{itemize}
+
+% ---------- Okullar, en yenisi en üstte ----------
+% \entry{Bölüm}{Okul}{Şehir}{Tarih}
+\section{Eğitim}
+
+\entry{İşletme (Lisans)}{Örnek Üniversitesi}{Eskişehir}{2015 – 2019}
+
+% ---------- Kısa listeler ----------
+% \detail{Başlık}{Yazı}
+\begin{sidebar}
+\section{Beceriler ve Sertifikalar}
+\detail{Programlar}{Logo Tiger, Excel (ileri düzey), e-Fatura}
+\detail{Mesleki}{Tek düzen hesap planı, KDV beyannamesi, stok takibi}
+\detail{Yabancı dil}{İngilizce, orta (B1)}
+\detail{Sertifika}{Bilgisayarlı Muhasebe, Örnek Eğitim Merkezi, 2020}
+
+% Bu bölüm isteğe bağlı. Yalnızca ilanda istenen bilgileri yaz, istenmiyorsa bölümü sil.
+% T.C. kimlik numarası, din, medeni durum ve açık adres yazmana gerek yok.
+% Erkek adaylar askerlik durumunu ekleyebilir: \detail{Askerlik durumu}{Yapıldı}
+\section{Ek Bilgiler}
+\detail{Sürücü belgesi}{B sınıfı}
+\detail{Seyahat engeli}{Yok}
+
+\section{Referanslar}
+İstendiğinde paylaşılacaktır.
+\end{sidebar}
+
+\end{document}

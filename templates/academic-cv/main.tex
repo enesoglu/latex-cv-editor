@@ -1,60 +1,71 @@
-\documentclass[11pt,a4paper]{article}
+% Academic CV: for researchers and teachers. Publications are numbered for you.
+%
+% How to use it
+%  1. Change the words between { and }. Keep the words that start with \ as they are.
+%  2. Not needed? Leave it empty, like \github{}, or delete the whole line.
+%  3. Lines that start with a percent sign are notes for you. They are not printed.
+%  4. Want another look? Change the design word below. Your text stays the same.
+%     design: simple, graduate, professional, sidebar, formal, academic
+%     color:  black, blue, teal, green, red, purple
 
-\usepackage{iftex}
-\ifPDFTeX
-  \usepackage[utf8]{inputenc}
-  \usepackage[T1]{fontenc}
-  \usepackage{lmodern}
-\else
-  \usepackage{fontspec}
-\fi
-
-\usepackage[margin=0.75in]{geometry}
-\usepackage{enumitem}
-\usepackage{titlesec}
-\usepackage[hidelinks]{hyperref}
-
-\pagestyle{empty}
-\setlength{\parindent}{0pt}
-\setlength{\parskip}{3pt}
-
-\titleformat{\section}{\large\bfseries\scshape}{}{0em}{}[\titlerule]
-\titlespacing{\section}{0pt}{10pt}{5pt}
-
+\documentclass{article}
+\usepackage[design=academic, color=black]{cvstyle}
 \begin{document}
 
-\begin{center}
-  {\LARGE \textbf{Dr. Samira Patel}} \\[4pt]
-  Postdoctoral Research Fellow in Computational Linguistics \\[2pt]
-  Department of Computer Science, University of Edinburgh \\
-  \href{mailto:samira.patel@example.edu}{samira.patel@example.edu} \textbar{}
-  \href{https://orcid.org/0000-0000-0000-0000}{ORCID: 0000-0000-0000-0000}
-\end{center}
+% ---------- You ----------
+\name{Dr. Sam Specimen}
+\jobtitle{Postdoctoral Researcher, Department of Marine Biology, Example University}
+\email{sam.specimen@example.edu}
+\phone{}
+\location{Bergen, Norway}
+\orcid{0000-0000-0000-0000}
+\website{sam-specimen.example.edu}
+\makeheader
 
-\section*{Research Interests}
-Low-resource machine translation, multilingual document parsing, reproducible NLP evaluation, and efficient inference.
+\section{Research Interests}
+Coastal ecosystems, seagrass recovery, long-term field data, open research methods.
 
-\section*{Education}
-\textbf{Ph.D. in Computer Science}, University of Edinburgh \hfill 2020 -- 2024 \\
-Dissertation: \textit{Cross-Lingual Structural Alignment for Low-Resource Languages}.
+% ---------- Positions, newest first ----------
+% \entry{Position}{Institution}{City}{Dates}
+\section{Academic Positions}
 
-\textbf{M.Sc. in Artificial Intelligence}, ETH Z\"urich \hfill 2018 -- 2020
+\entry{Postdoctoral Researcher}{Example University}{Bergen}{2024 – Present}
+\entry{Visiting Researcher}{Sample Institute of Oceanography}{Lisbon}{2023}
 
-\section*{Selected Publications}
-\begin{enumerate}[leftmargin=1.5em, itemsep=3pt, topsep=2pt]
-  \item \textbf{S. Patel}, M. Chen, and L. Novak. ``Structured Token Pruning for Document Layout Understanding.'' \textit{Proceedings of ACL}, 2025.
-  \item \textbf{S. Patel} and R. Al-Mansoor. ``Benchmarking Morphologically Rich Languages in Compact Transformers.'' \textit{Transactions on NLP}, vol. 12, pp. 44--61, 2024.
-  \item K. Lindqvist and \textbf{S. Patel}. ``Deterministic Evaluation Harnesses for Multilingual Retrieval.'' \textit{EMNLP Findings}, 2023.
-\end{enumerate}
+% ---------- Degrees, newest first ----------
+% \entry{Degree}{University}{City}{Dates}
+\section{Education}
 
-\section*{Teaching Experience}
-\textbf{Guest Lecturer}, Natural Language Understanding (CS-412) \hfill Spring 2025 \\
-\textbf{Teaching Assistant}, Machine Learning Foundations \hfill 2021 -- 2023
+\entry{Ph.D. in Marine Biology}{Example University}{Bergen}{2020 – 2024}
+Thesis: \textit{Seagrass Recovery in Sheltered Bays: a Ten-Year Record}
 
-\section*{Grants \& Honors}
-\begin{itemize}[leftmargin=1.2em, itemsep=2pt, topsep=2pt]
-  \item European Young Researcher Mobility Grant (2024)
-  \item Best Paper Honorable Mention, ACL Workshop on Document AI (2024)
-\end{itemize}
+\entry{M.Sc. in Ecology}{Sample University}{Utrecht}{2018 – 2020}
+
+% ---------- Publications, newest first ----------
+% \publication{Authors}{Title}{Journal or conference}{Year}
+% \textbf{...} makes your own name bold.
+\section{Publications}
+
+\publication{\textbf{S. Specimen}, A. Placeholder}{Slow return of seagrass after dredging}{Journal of Sample Ecology, 12(3), 44–61}{2025}
+\publication{B. Example, \textbf{S. Specimen}}{A shared format for coastal field notes}{Proceedings of the Example Conference on Field Data, 101–110}{2024}
+\publication{\textbf{S. Specimen}, C. Sample, B. Example}{Counting shoots: how many divers are enough?}{Placeholder Marine Letters, 7, 12–25}{2023}
+
+\section{Grants and Awards}
+
+\entry{Early Career Field Grant}{Example Research Council}{}{2025}
+\entry{Best Poster Award}{Example Conference on Field Data}{}{2023}
+
+\section{Teaching}
+
+\entry{Lecturer, Introduction to Ecology}{Example University}{Bergen}{2025}
+\entry{Teaching Assistant, Statistics for Biologists}{Example University}{Bergen}{2021 – 2023}
+
+% ---------- Short lists ----------
+% \detail{Heading}{Text}
+\begin{sidebar}
+\section{Skills and Languages}
+\detail{Methods}{Scientific diving, R, Python, GIS mapping}
+\detail{Languages}{English (native), Norwegian (B2), Portuguese (A2)}
+\end{sidebar}
 
 \end{document}

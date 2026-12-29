@@ -4,6 +4,14 @@ All notable changes to **LaTeX CV Editor** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Six CV Templates:** Simple (`minimal-ats`), Türkçe Özgeçmiş, First Job, Professional, Two Columns and Academic. They share one style file, `cvstyle.sty`, and one set of commands, so changing the `design` word changes the look and keeps the text. All use `pdflatex` by default and also compile with `xelatex`.
+
+### Removed
+- The `moderncv-classic` and `unicode-xelatex` templates. Saved projects made from them still compile, because their TeX packages stay in the worker image.
+
 ## [1.0.0] - 2026-12-16
 
 ### Added
