@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { detectEngine, findPercentCuts } from '../src/latex.ts';
+import { detectEngine, findPercentCuts, printsPercent } from '../src/latex.ts';
 
-const template = (id) => readFileSync(new URL(`../../templates/${id}/main.tex`, import.meta.url), 'utf8');
+const read = (path) => readFileSync(new URL(`../../templates/${path}`, import.meta.url), 'utf8');
+const templates = JSON.parse(read('manifest.json'));
 
 describe('detectEngine', () => {
   it('chooses xelatex when fontspec or polyglossia is loaded outside a conditional', () => {
@@ -21,19 +22,36 @@ describe('detectEngine', () => {
   });
 
   it('keeps pdflatex when fontspec is only loaded inside a conditional', () => {
-    for (const id of ['minimal-ats', 'moderncv-classic', 'academic-cv']) {
-      assert.match(template(id), /fontspec/);
-      assert.equal(detectEngine(template(id)), 'pdflatex', id);
-    }
+    const style = read('shared/cvstyle.sty');
+    assert.match(style, /fontspec/);
+    assert.equal(detectEngine(style), 'pdflatex');
     assert.equal(
       detectEngine('\\ifPDFTeX\n\\ifdraft a\\else b\\fi\n\\else\n\\usepackage{fontspec}\n\\fi\n'),
       'pdflatex',
     );
   });
 
+  it('agrees with the engine of every bundled template', () => {
+    assert.equal(templates.length, 6);
+    for (const { id, defaultEngine } of templates) {
+      assert.equal(detectEngine(read(`${id}/main.tex`)), defaultEngine, id);
+    }
+  });
+
   it('keeps pdflatex when fontspec is absent or commented out', () => {
     assert.equal(detectEngine('\\documentclass{article}\n\\usepackage{geometry}\n'), 'pdflatex');
     assert.equal(detectEngine('\\documentclass{article}\n% \\usepackage{fontspec}\n'), 'pdflatex');
+  });
+});
+
+describe('printsPercent', () => {
+  it('is true for every bundled template', () => {
+    for (const { id } of templates) assert.equal(printsPercent(read(`${id}/main.tex`)), true, id);
+  });
+
+  it('is false without cvstyle, or when it is commented out', () => {
+    assert.equal(printsPercent('\\documentclass{article}\n\\usepackage{geometry}\n'), false);
+    assert.equal(printsPercent('\\documentclass{article}\n% \\usepackage{cvstyle}\n'), false);
   });
 });
 

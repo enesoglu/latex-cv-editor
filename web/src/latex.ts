@@ -19,6 +19,11 @@ export function detectEngine(tex: string): LatexEngine {
     : 'pdflatex';
 }
 
+/** Whether the main file loads cvstyle, the style of the bundled templates, which prints a % before a digit. */
+export function printsPercent(mainTex: string): boolean {
+  return /\\usepackage\s*(?:\[[^\]]*\]\s*)?\{[^}]*\bcvstyle\b/.test(mainTex.replace(COMMENT, '$1'));
+}
+
 /**
  * Lines of the document body where text is cut off by a % before a digit, as in
  * "grew by %40". A file without \begin{document} is an included one: all body.

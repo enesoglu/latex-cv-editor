@@ -121,3 +121,14 @@ test('warns about text cut off by an unescaped %, without blocking the compile',
   await page.keyboard.insertText('Ar-Ge ekibinde \\%40 hızlanma sağladım');
   await expect(warning).toBeHidden();
 });
+
+test('does not warn about a % that the bundled style prints', async ({ page }) => {
+  await openApp(page);
+  const warning = page.locator('#percent-warning');
+  const body = '\\begin{document}\nHataları %60 azalttı\n\\end{document}\n';
+  await importTex(page, `\\documentclass{article}\n${body}`);
+  await expect(warning).toBeVisible();
+  await importTex(page, `\\documentclass{article}\n\\usepackage[design=simple]{cvstyle}\n${body}`);
+  await expect(page.locator('.cm-content')).toContainText('cvstyle');
+  await expect(warning).toBeHidden();
+});
