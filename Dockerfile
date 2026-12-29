@@ -99,32 +99,71 @@ RUN set -eux; \
       collection-latexrecommended \
       collection-fontsrecommended \
       moderncv \
-      fontawesome5 \
       academicons \
+      accsupp \
+      adjustbox \
       arydshln \
+      biblatex \
       changepage \
+      collectbox \
       colortbl \
+      contour \
+      csquotes \
+      dashrule \
+      datetime2 \
       enumitem \
+      environ \
       etoolbox \
+      europasscv \
       fancyhdr \
+      figureversions \
+      fontawesome \
+      fontawesome5 \
+      fontawesome6 \
+      fontaxes \
       fontspec \
       geometry \
       hyperref \
+      hyphenat \
       ifmtarg \
+      ifoddpage \
       iftex \
       lastpage \
       lato \
       lm \
+      logreq \
+      ly1 \
+      makecell \
       microtype \
       multirow \
+      mweights \
+      needspace \
+      paracol \
       parskip \
+      pdfx \
       polyglossia \
+      preprint \
       ragged2e \
+      sectsty \
+      simpleicons \
+      soul \
       sourcesanspro \
+      substr \
+      supertabular \
+      tabularray \
+      tcolorbox \
+      textpos \
       titlesec \
       tools \
+      tracklang \
+      trimspaces \
+      ulem \
+      varwidth \
+      wrapfig \
       xcolor \
       xifthen \
+      xmpincl \
+      xstring \
       babel-turkish \
       hyphen-turkish; \
     "${ARCH_BIN}/fmtutil-sys" --byfmt pdflatex; \
