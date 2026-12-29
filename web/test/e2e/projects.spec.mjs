@@ -42,7 +42,9 @@ test.describe('templates', () => {
     const cards = page.locator('.template-card');
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText('Minimal ATS Resume');
-    await expect(cards.first()).toContainText('One column of real text.');
+    await expect(cards.first()).toContainText('Clean single-page engineering resume (offline fallback).');
+    await expect(cards.first().locator('.template-sketch')).toBeVisible();
+    await expect(page.locator('.template-badge')).toHaveCount(0);
   });
 
   test('shows previews, recommends only Simple and falls back to a sketch', async ({ page }) => {

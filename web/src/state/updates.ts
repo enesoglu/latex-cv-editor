@@ -5,9 +5,13 @@ import {
   type ProjectRecord,
 } from '../storage';
 
-/** Offline template used when /api/templates is unreachable. */
+/**
+ * Offline template used when /api/templates is unreachable. It has its own content, because
+ * cvstyle.sty is not available offline, and its own id, so it never borrows the preview,
+ * badge or text of the bundled "minimal-ats" template.
+ */
 export const FALLBACK_TEMPLATE: TemplateInfo = {
-  id: 'minimal-ats',
+  id: 'offline-fallback',
   name: 'Minimal ATS Resume',
   description: 'Clean single-page engineering resume (offline fallback).',
   defaultEngine: 'pdflatex',
