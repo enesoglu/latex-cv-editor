@@ -16,6 +16,8 @@ export interface TemplateInfo {
 }
 
 export interface CompileError {
+  /** The project file that `line` counts in. */
+  file?: string;
   line: number;
   message: string;
 }

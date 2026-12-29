@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PdfPreview } from '../pdfPreview';
+import { isOutdated } from '../state/updates';
 import { useEditorState, useStore } from './useStore';
 
 /**
@@ -34,11 +35,7 @@ export function PreviewPane() {
     );
   }, [store, compiling, compileProblem]);
 
-  const outdated = shownPdf && activeProject && (
-    shownPdf.source.files !== activeProject.files
-    || shownPdf.source.engine !== activeProject.engine
-    || shownPdf.source.mainFile !== activeProject.mainFile
-  );
+  const outdated = shownPdf && activeProject && isOutdated(shownPdf.source, activeProject);
 
   return (
     <section className="pane pane-preview" id="pane-preview" ref={paneRef}>

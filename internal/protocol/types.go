@@ -30,6 +30,8 @@ const maxPathDepth = 4
 
 // CompileError represents a single parsed LaTeX or engine error.
 type CompileError struct {
+	// File is the project file that Line counts in; empty when the error has no line there.
+	File    string `json:"file,omitempty"`
 	Line    int    `json:"line"`
 	Message string `json:"message"`
 }

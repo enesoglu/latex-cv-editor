@@ -2,12 +2,12 @@ import type { CompileError, CompileResult } from './api';
 
 export interface ErrorPanelOptions {
   rootEl: HTMLElement;
-  onJumpToLine: (line: number) => void;
+  onJumpToLine: (line: number, file?: string) => void;
 }
 
 export class ErrorPanel {
   private rootEl: HTMLElement;
-  private onJumpToLine: (line: number) => void;
+  private onJumpToLine: (line: number, file?: string) => void;
   private countBadgeEl: HTMLElement;
   private toggleLogBtn: HTMLButtonElement;
   private toggleCollapseBtn: HTMLButtonElement;
@@ -22,6 +22,7 @@ export class ErrorPanel {
   private showFullLog = false;
   private lastLog = '';
   private currentErrors: CompileError[] = [];
+  private mainFile = '';
   private showLastPreview = false;
 
   constructor(opts: ErrorPanelOptions) {
@@ -80,7 +81,8 @@ export class ErrorPanel {
     this.userChoseCollapse = false;
   }
 
-  updateFromCompile(res: CompileResult, hasPreview: boolean): void {
+  updateFromCompile(res: CompileResult, hasPreview: boolean, mainFile: string): void {
+    this.mainFile = mainFile;
     this.currentErrors = res.errors ?? [];
     this.lastLog = res.fullLog || res.logTail || '';
     this.showLastPreview = !res.ok && hasPreview;
@@ -178,14 +180,14 @@ export class ErrorPanel {
 
       const msgEl = document.createElement('span');
       msgEl.className = 'error-message';
-      msgEl.textContent = err.message;
+      msgEl.textContent = err.file && err.file !== this.mainFile ? `${err.file}: ${err.message}` : err.message;
 
       btn.appendChild(lineEl);
       btn.appendChild(msgEl);
 
       if (err.line > 0) {
         btn.addEventListener('click', () => {
-          this.onJumpToLine(err.line);
+          this.onJumpToLine(err.line, err.file);
         });
       }
 

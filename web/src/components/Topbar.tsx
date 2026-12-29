@@ -3,6 +3,7 @@ import { ThemeButton } from './ThemeButton';
 import { ProjectMenu } from './ProjectMenu';
 import type { EditAction } from './ActionDialog';
 import { downloadPdf } from '../pdfPreview';
+import { isOutdated } from '../state/updates';
 
 export type PhoneView = 'Code' | 'PDF' | 'Files';
 const views: PhoneView[] = ['Code', 'PDF', 'Files'];
@@ -20,6 +21,9 @@ export function Topbar({ view, onView, onAction }: {
   const problem = laterError || state.compileProblem?.message || (state.statusKind === 'error' ? state.statusText : '');
   const status = failure ? 'Save failed' : state.cooldownActive ? state.recompileLabel
     : problem || (state.saving ? 'Saving' : state.activeProject ? 'Saved' : state.statusText);
+  const pdf = state.shownPdf;
+  const stalePdf = pdf && (state.compileProblem
+    || (state.activeProject && isOutdated(pdf.source, state.activeProject)));
 
   return (
     <header className="topbar">
@@ -56,11 +60,18 @@ export function Topbar({ view, onView, onAction }: {
       {!state.ready && state.statusKind === 'error' && (
         <button className="btn retry-storage" type="button" onClick={() => void store.init()}>Retry storage</button>
       )}
-      <button className="btn" id="pdf-download-btn" type="button" disabled={!state.shownPdf}
+      <button className="btn" id="pdf-download-btn" type="button" disabled={!pdf}
         onClick={() => {
-          const pdf = store.state.shownPdf;
-          if (pdf) downloadPdf(pdf.bytes, pdf.filename);
-        }}>Download PDF</button>
+          if (!pdf) return;
+          const download = () => downloadPdf(pdf.bytes, pdf.filename);
+          if (!stalePdf) return download();
+          onAction({
+            title: 'Download last working PDF',
+            name: pdf.filename,
+            message: 'This PDF is from the last compile that worked. It may not match your current source.',
+            run: download,
+          });
+        }}>{stalePdf ? 'Download last working PDF' : 'Download PDF'}</button>
       <button className="btn btn-primary" id="recompile-btn" type="button" title="Save & compile (Ctrl+S)"
         disabled={!state.activeProject || state.compiling || state.cooldownActive}
         onClick={() => void store.compile.trigger()}>{state.recompileLabel}</button>
