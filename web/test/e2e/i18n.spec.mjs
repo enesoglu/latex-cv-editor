@@ -75,6 +75,28 @@ test.describe('Turkish', () => {
     await expect(page.locator('.error-item').nth(1).locator('.error-hint')).toHaveCount(0);
   });
 
+  test('the automatic engine switch and bidi rewrite are explained in Turkish', async ({ page }) => {
+    const api = await openTurkish(page);
+    await editName(page, 'file', 'new-file-btn', 'ek.tex');
+    await page.locator('.cm-content').fill([
+      '\\documentclass{article}',
+      '\\usepackage[turkish,bidi=basic]{babel}',
+      '\\babelfont{rm}{Noto Sans}',
+      '\\begin{document}Örnek\\end{document}',
+    ].join('\n'));
+
+    await menuClick(page, 'file-actions', 'set-main-btn');
+    await expect(page.locator('.bar-status')).toHaveText('Yeni ana dosya: ek.tex. PDF motoru değişti: xelatex');
+    await expect(page.locator('#engine-select')).toHaveValue('xelatex');
+
+    await recompile(page).click();
+    const compiled = 'PDF hazır: ek.tex. bidi=basic için LuaLaTeX gerekiyor, bu yüzden bidi=bidi kullanıldı.';
+    await expect(page.locator('.bar-status')).toHaveText(compiled);
+    await expect(status(page)).toHaveText(compiled);
+    expect(api.requests.at(-1).manifest.engine).toBe('xelatex');
+    expect(api.requests.at(-1).body).toContain('bidi=bidi');
+  });
+
   test('an old PDF and a cut-off text are explained in Turkish', async ({ page }) => {
     await openTurkish(page);
     const download = page.locator('#pdf-download-btn');

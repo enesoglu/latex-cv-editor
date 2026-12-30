@@ -171,6 +171,7 @@ export const tr: Record<keyof typeof en, string> = {
   'status.startFailed': 'Açılamadı: <reason>',
   'status.compiling': '<file> dosyasından PDF hazırlanıyor (<engine>)...',
   'status.compiled': 'PDF hazır: <file>',
+  'status.bidiRewritten': 'bidi=basic için LuaLaTeX gerekiyor, bu yüzden bidi=bidi kullanıldı.',
   'status.failed': 'PDF oluşturulamadı',
   'status.failedLimit': 'PDF oluşturulamadı (<reason>)',
   'status.offline': 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.',
