@@ -372,3 +372,28 @@ test('a stale 429 keeps the retry countdown without replacing the reopened proje
   await expect(status(page)).toHaveText('Loaded project "Modern CV (Copy)"');
   await expect(page.locator('#open-log-btn')).toBeDisabled();
 });
+
+test('a new file can become the main file before its first save finishes', async ({ page }) => {
+  const api = await openApp(page);
+  const write = await holdWrite(page, 'projects');
+  await editName(page, 'file', 'new-file-btn', 'alt.tex');
+  await write.started();
+
+  try {
+    await expect(page.locator('.action-dialog')).toBeHidden();
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.insertText('\\usepackage{fontspec}\n');
+    await menuClick(page, 'file-actions', 'set-main-btn');
+    await expect(status(page)).toHaveText('Set alt.tex as main entry file. Switched engine to xelatex');
+  } finally {
+    await write.finish();
+  }
+
+  await waitForDb(page, (db) => {
+    const project = dbProject(db, dbActiveId(db));
+    return project?.mainFile === 'alt.tex' && project.engine === 'xelatex';
+  });
+  await recompile(page).click();
+  await expect(status(page)).toHaveText('Compiled alt.tex successfully');
+  expect(api.requests.at(-1).manifest).toMatchObject({ mainFile: 'alt.tex', engine: 'xelatex' });
+});

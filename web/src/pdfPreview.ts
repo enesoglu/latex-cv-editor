@@ -21,6 +21,7 @@ interface Layout {
 interface PendingDocument {
   task: pdfjsLib.PDFDocumentLoadingTask;
   pageWidth: number;
+  cancel: () => void;
 }
 
 interface PreviewDocument {
@@ -122,15 +123,22 @@ export class PdfPreview {
     let pending: PendingDocument | undefined;
     try {
       const task = pdfjsLib.getDocument({ data: new Uint8Array(bytes) });
-      pending = { task, pageWidth: 0 };
+      // Destroying a PDF.js task can leave its document promise unsettled.
+      const controller = new AbortController();
+      const cancelled = new Promise<null>((resolve) => {
+        controller.signal.addEventListener('abort', () => resolve(null), { once: true });
+      });
+      pending = { task, pageWidth: 0, cancel: () => controller.abort() };
       this.pending = pending;
-      const doc = await task.promise;
-      const firstPage = await doc.getPage(1);
+      const doc = await Promise.race([task.promise, cancelled]);
+      if (!doc || seq !== this.renderSeq) return;
+      const firstPage = await Promise.race([doc.getPage(1), cancelled]);
+      if (!firstPage) return;
       pending.pageWidth = firstPage.getViewport({ scale: 1 }).width;
       while (seq === this.renderSeq) {
         const layout = this.getLayout();
-        const pages = await this.renderPages(doc, seq, layout);
-        if (!pages) return;
+        const pages = await Promise.race([this.renderPages(doc, seq, layout), cancelled]);
+        if (!pages || seq !== this.renderSeq) return;
         // A zoom or resize during rendering changes the layout, not the candidate.
         if (!sameLayout(layout, this.getLayout())) continue;
 
@@ -200,6 +208,7 @@ export class PdfPreview {
 
   private disposeDocuments(): void {
     this.renderSeq++;
+    this.pending?.cancel();
     disposeTask(this.pending?.task);
     if (this.displayed?.task !== this.pending?.task) disposeTask(this.displayed?.task);
     this.pending = null;

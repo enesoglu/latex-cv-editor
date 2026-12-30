@@ -112,7 +112,9 @@ export function FilesPane({ onAction, onCode }: {
           <div className="menu-panel">
             <button id="new-file-btn" type="button" disabled={!canAdd} onClick={() => {
               close();
-              onAction({ title: t('files.new'), name: 'sections/custom.tex', run: (value) => store.createFile(value) });
+              onAction({ title: t('files.new'), name: 'sections/custom.tex', run: (value) => {
+                void store.createFile(value).catch((error) => store.status(String(error), 'error'));
+              } });
             }}>{t('files.new')}</button>
             <button id="upload-asset-btn" type="button" disabled={!canAdd} onClick={() => {
               if (upload.current) {

@@ -882,7 +882,9 @@ test('a new CV opens at the top', async ({ page }) => {
   await expect.poll(scrollTop).toBeGreaterThan(500);
   await page.locator('#project-menu-trigger').click();
   await page.locator('#new-project-btn').click();
+  await page.locator('#new-project-name').fill('New CV');
   await page.locator('#template-modal button[type="submit"]').first().click();
+  await expect(page.locator('.project-title')).toHaveText('New CV');
   await expect(page.locator('.cm-content')).not.toContainText('% old cv');
   await expect(page.locator('#recompile-btn')).toBeEnabled();
   expect(await scrollTop()).toBe(0);

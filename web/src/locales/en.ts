@@ -172,6 +172,7 @@ export const en = {
   'status.startFailed': 'Initialization error: <reason>',
   'status.compiling': 'Compiling <file> with <engine>...',
   'status.compiled': 'Compiled <file> successfully',
+  'status.bidiRewritten': 'bidi=basic needs LuaLaTeX, so bidi=bidi was used.',
   'status.failed': 'Compile failed',
   'status.failedLimit': 'Compile failed (<reason>)',
   'status.offline': 'Failed to fetch',
