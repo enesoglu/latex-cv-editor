@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -142,6 +143,7 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	var lastExitCode int
 	var lastErr error
 	var wallTimedOut bool
+	var diskKilled bool
 	var peakRSSKB int64
 	var totalCPUMs int64
 	var lastPassCPUMs int64
@@ -174,7 +176,7 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 		}
 		lastPassCPUBudgetSec = passCPUSec
 
-		out, exitCode, rssKB, cpuMs, passWallTimedOut, err := r.runPass(jobCtx, srcDir, homeDir, texmfVarDir, req.Engine, req.MainFile, mainSubdir, passTimeout, passCPUSec)
+		out, exitCode, rssKB, cpuMs, passWallTimedOut, passDiskKilled, err := r.runPass(jobCtx, jobDir, srcDir, homeDir, texmfVarDir, req.Engine, req.MainFile, mainSubdir, passTimeout, passCPUSec)
 		if rssKB > peakRSSKB {
 			peakRSSKB = rssKB
 		}
@@ -189,6 +191,12 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 		}
 		lastExitCode = exitCode
 		lastErr = err
+		if passDiskKilled {
+			diskKilled = true
+			// The job directory is already over the cap (the watchdog flagged
+			// it just as this pass exited); never launch another pass on it.
+			break
+		}
 		if passWallTimedOut {
 			wallTimedOut = true
 			break
@@ -219,6 +227,11 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	pages := logparse.ParsePages(logText)
 
 	exitReason, rlimitType := classifyOutcome(wallTimedOut, lastExitCode, lastErr, lastPassCPUMs, lastPassCPUBudgetSec, logText+"\n"+combinedOutput.String())
+	if diskKilled {
+		// The disk-usage watchdog killed the job for exceeding the per-job
+		// total output cap; classify it like a per-file FSIZE kill.
+		exitReason, rlimitType = "fsize_exceeded", "fsize"
+	}
 	if len(errs) == 0 {
 		switch exitReason {
 		case "cpu_limit":
@@ -324,8 +337,13 @@ func (r *Runner) Compile(ctx context.Context, req protocol.CompileRequest) proto
 	return resp
 }
 
+// diskUsageWatchInterval is how often the per-job disk watchdog re-measures
+// total job directory usage while a TeX pass runs.
+const diskUsageWatchInterval = 100 * time.Millisecond
+
 func (r *Runner) runPass(
 	ctx context.Context,
+	jobDir string,
 	srcDir string,
 	homeDir string,
 	texmfVarDir string,
@@ -334,7 +352,7 @@ func (r *Runner) runPass(
 	mainSubdir string,
 	timeoutSec int,
 	cpuSec int,
-) ([]byte, int, int64, int64, bool, error) {
+) ([]byte, int, int64, int64, bool, bool, error) {
 	texArgs := []string{
 		"-interaction=nonstopmode",
 		"-file-line-error",
@@ -356,8 +374,23 @@ func (r *Runner) runPass(
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &outBuf
 
+	exitCode, rssKB, cpuMs, wallTimedOut, diskKilled, err := r.runWatchedCmd(ctx, jobDir, cmd)
+	if exitCode == 124 {
+		wallTimedOut = true
+	}
+	return outBuf.buf.Bytes(), exitCode, rssKB, cpuMs, wallTimedOut, diskKilled, err
+}
+
+// runWatchedCmd runs cmd until it exits, ctx is canceled (wall timeout), or
+// the total page-rounded size of regular files under jobDir exceeds
+// cfg.PrlimitFSize. In the latter two cases the whole process group is
+// killed. The disk watchdog
+// complements RLIMIT_FSIZE, which only caps a single file: every job shares
+// the /work tmpfs, so a payload writing many files below the per-file cap
+// could otherwise fill the mount and starve concurrent jobs.
+func (r *Runner) runWatchedCmd(ctx context.Context, jobDir string, cmd *exec.Cmd) (exitCode int, rssKB, cpuMs int64, wallTimedOut, diskKilled bool, waitErr error) {
 	if err := cmd.Start(); err != nil {
-		return nil, -1, 0, 0, false, err
+		return -1, 0, 0, false, false, err
 	}
 
 	doneCh := make(chan error, 1)
@@ -365,21 +398,48 @@ func (r *Runner) runPass(
 		doneCh <- cmd.Wait()
 	}()
 
-	var waitErr error
-	var wallTimedOut bool
+	var diskOverCh chan struct{}
+	var stopWatchCh chan struct{}
+	var watchDoneCh chan struct{}
+	if r.cfg.PrlimitFSize > 0 {
+		diskOverCh = make(chan struct{}, 1)
+		stopWatchCh = make(chan struct{})
+		watchDoneCh = make(chan struct{})
+		go watchJobDiskUsage(jobDir, r.cfg.PrlimitFSize, stopWatchCh, diskOverCh, watchDoneCh)
+	}
+
 	select {
 	case waitErr = <-doneCh:
 		// Ensure no stray background process remains in the process group.
 		killCmdProcessGroup(cmd)
+		// The watchdog may have flagged overage just as the process exited.
+		if diskOverCh != nil {
+			select {
+			case <-diskOverCh:
+				diskKilled = true
+			default:
+			}
+		}
 	case <-ctx.Done():
 		wallTimedOut = true
 		killCmdProcessGroup(cmd)
 		waitErr = <-doneCh
+	case <-diskOverCh:
+		diskKilled = true
+		killCmdProcessGroup(cmd)
+		waitErr = <-doneCh
+	}
+	if stopWatchCh != nil {
+		close(stopWatchCh)
+		// Join the watchdog so it never outlives this call: a lingering walk
+		// would race with the caller removing jobDir, and anything the
+		// watchdog did after cmd was reaped could hit a reused process group.
+		<-watchDoneCh
 	}
 
-	rssKB := extractMaxRSSKB(cmd)
-	cpuMs := extractCPUMs(cmd)
-	exitCode := 0
+	rssKB = extractMaxRSSKB(cmd)
+	cpuMs = extractCPUMs(cmd)
+	exitCode = 0
 	if waitErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
@@ -388,10 +448,52 @@ func (r *Runner) runPass(
 			exitCode = -1
 		}
 	}
-	if exitCode == 124 {
-		wallTimedOut = true
+	return exitCode, rssKB, cpuMs, wallTimedOut, diskKilled, waitErr
+}
+
+// watchJobDiskUsage periodically sums the page-rounded sizes of all regular
+// files under jobDir; once the total exceeds limit it signals over once and
+// returns. It never kills the process group itself: only the caller, which
+// owns cmd, may kill, so a kill can never fire after cmd was reaped and its
+// pid handed to another process group. It closes done when it returns.
+func watchJobDiskUsage(jobDir string, limit int64, stop <-chan struct{}, over chan<- struct{}, done chan<- struct{}) {
+	ticker := time.NewTicker(diskUsageWatchInterval)
+	defer ticker.Stop()
+	defer close(done)
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			if jobDirUsageBytes(jobDir) > limit {
+				select {
+				case over <- struct{}{}:
+				default:
+				}
+				return
+			}
+		}
 	}
-	return outBuf.buf.Bytes(), exitCode, rssKB, cpuMs, wallTimedOut, waitErr
+}
+
+// jobDirUsageBytes sums the disk space the /work tmpfs charges for all regular
+// files under dir: every non-empty file occupies at least one page, and sizes
+// are rounded up to whole pages. Summing logical sizes instead would let a job
+// create thousands of tiny files that exhaust the shared tmpfs while their
+// logical total stays far below the cap. Entries that vanish mid-walk are
+// skipped; the watchdog re-measures on the next tick.
+func jobDirUsageBytes(dir string) int64 {
+	page := int64(os.Getpagesize())
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if info, infoErr := d.Info(); infoErr == nil && info.Size() > 0 {
+				total += (info.Size() + page - 1) / page * page
+			}
+		}
+		return nil
+	})
+	return total
 }
 
 func (r *Runner) buildSandboxedCommand(engine string, texArgs []string, timeoutSec int, cpuSec int) (string, []string) {
