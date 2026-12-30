@@ -35,11 +35,23 @@ const persisted = new Set<string>();
 
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('latex-cv-editor') : null;
 
-/** Calls `listener` with the id of a project another tab has written or deleted. */
-export function onOtherTabWrite(listener: (id: string) => void): () => void {
-  const receive = (event: MessageEvent<string>) => listener(event.data);
+/** What a tab broadcasts after writing or deleting a project. */
+interface OtherTabWrite {
+  id: string;
+  /** The revision now stored there; null when the project was deleted. */
+  updatedAt: number | null;
+}
+
+/** Calls `listener` with the id and stored revision of a project another tab has written or deleted. */
+export function onOtherTabWrite(listener: (id: string, updatedAt: number | null) => void): () => void {
+  const receive = (event: MessageEvent<OtherTabWrite>) => listener(event.data.id, event.data.updatedAt);
   channel?.addEventListener('message', receive);
   return () => channel?.removeEventListener('message', receive);
+}
+
+/** Whether this tab has already read or written this exact revision of the project. */
+export function seenRevision(id: string, updatedAt: number): boolean {
+  return seen.get(id)?.has(updatedAt) ?? false;
 }
 
 function remember(project: ProjectRecord): void {
@@ -152,7 +164,7 @@ export async function saveProject(project: ProjectRecord): Promise<boolean> {
   });
   if (conflict) return false;
   persisted.add(project.id);
-  channel?.postMessage(project.id);
+  channel?.postMessage({ id: project.id, updatedAt: project.updatedAt });
   return true;
 }
 
@@ -168,7 +180,7 @@ export function saveProjectNow(project: ProjectRecord): void {
     remember(project);
     tx.oncomplete = () => {
       persisted.add(project.id);
-      channel?.postMessage(project.id);
+      channel?.postMessage({ id: project.id, updatedAt: project.updatedAt });
     };
     tx.commit?.();
   } catch {
@@ -180,7 +192,7 @@ export async function deleteProject(id: string): Promise<void> {
   await withStore(STORE_PROJECTS, 'readwrite', (store) => store.delete(id));
   seen.delete(id);
   persisted.delete(id);
-  channel?.postMessage(id);
+  channel?.postMessage({ id, updatedAt: null });
 }
 
 export async function getActiveProjectId(): Promise<string | null> {
