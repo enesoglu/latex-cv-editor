@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   dbActiveId, dbMainText, dbProject, editName, editorText, fileItem,
-  menuClick, openApp, readDb, status, stubApi, waitForDb,
+  menuClick, openApp, readDb, status, statusSeen, stubApi, waitForDb,
 } from './helpers.mjs';
 
 const editor = (page) => page.locator('.cm-content');
@@ -310,6 +310,257 @@ for (const event of ['pagehide', 'visibilitychange']) {
       }
     }, event);
     await waitForDb(page, (db) => dbMainText(db).includes('AT PAGE HIDE'));
+  });
+}
+
+for (const event of ['pagehide', 'visibilitychange']) {
+  test(`${event} in a tab that was clean when the other tab saved keeps both versions`, async ({ page, context }) => {
+    await openApp(page);
+    const shared = dbActiveId(await readDb(page));
+    const second = await context.newPage();
+    await openApp(second);
+    // A second channel on the same name gets the broadcast after the store's
+    // own channel, so the store has taken notice by the time it arrives here.
+    await page.evaluate(() => {
+      window.__writes = [];
+      new BroadcastChannel('latex-cv-editor').addEventListener('message', (e) => window.__writes.push(e.data));
+    });
+    await type(second, 'FROM THE SECOND TAB');
+    await waitForDb(page, (db) => textIn(db, shared)?.includes('FROM THE SECOND TAB'));
+    await expect.poll(() => page.evaluate(() => window.__writes.length)).toBeGreaterThan(0);
+    await suspendDebounce(page);
+    await type(page, 'FROM THE FIRST TAB');
+    await expect(editor(page)).toContainText('FROM THE FIRST TAB');
+    expect(textIn(await readDb(page), shared)).not.toContain('FROM THE FIRST TAB');
+    await page.evaluate((event) => {
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+        document.dispatchEvent(new Event(event));
+      } else {
+        window.dispatchEvent(new PageTransitionEvent(event));
+      }
+    }, event);
+    // The other tab's edit stays under the shared id; this tab's edit is forked.
+    await waitForDb(page, (db) => {
+      const forks = db.stores.projects.records
+        .map((record) => record.value)
+        .filter((p) => p.id !== shared && textIn(db, p.id)?.includes('FROM THE FIRST TAB'));
+      return forks.length === 1 && textIn(db, shared)?.includes('FROM THE SECOND TAB');
+    });
+    const db = await readDb(page);
+    expect(textIn(db, shared)).toContain('FROM THE SECOND TAB');
+    expect(textIn(db, shared)).not.toContain('FROM THE FIRST TAB');
+    const fork = db.stores.projects.records
+      .map((record) => record.value)
+      .find((p) => p.id !== shared && textIn(db, p.id)?.includes('FROM THE FIRST TAB'));
+    expect(fork?.name).toBe('Modern CV (this tab)');
+    await statusSeen(page, 'was changed in another tab');
+  });
+}
+
+for (const event of ['pagehide', 'visibilitychange']) {
+  test(`${event} in a tab that was clean when the other tab deleted forks instead of resurrecting`, async ({ page, context }) => {
+    await openApp(page);
+    const shared = dbActiveId(await readDb(page));
+    // A second project, so the shared one may be deleted at all.
+    await duplicate(page);
+    await projectSelect(page).selectOption(shared);
+    // The switch auto-compiles: wait for it to settle so the active pointer
+    // names the shared project before the second tab opens on it.
+    await expect(status(page)).toContainText(/Compiled .* successfully/);
+    await expect(recompile(page)).toBeEnabled();
+    const second = await context.newPage();
+    await openApp(second);
+    await page.evaluate(() => {
+      window.__writes = [];
+      new BroadcastChannel('latex-cv-editor').addEventListener('message', (e) => window.__writes.push(e.data));
+    });
+    await confirmDelete(second, 'project', 'project');
+    await waitForDb(page, (db) => dbProject(db, shared) === null);
+    await expect.poll(() => page.evaluate(() => window.__writes.length)).toBeGreaterThan(0);
+    await suspendDebounce(page);
+    await type(page, 'FROM THE FIRST TAB');
+    await expect(editor(page)).toContainText('FROM THE FIRST TAB');
+    await page.evaluate((event) => {
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+        document.dispatchEvent(new Event(event));
+      } else {
+        window.dispatchEvent(new PageTransitionEvent(event));
+      }
+    }, event);
+    // The deleted id stays deleted; this tab's edit is forked to a copy.
+    await waitForDb(page, (db) => {
+      const forks = db.stores.projects.records
+        .map((record) => record.value)
+        .filter((p) => p.id !== shared && textIn(db, p.id)?.includes('FROM THE FIRST TAB'));
+      return forks.length === 1 && dbProject(db, shared) === null;
+    });
+    const db = await readDb(page);
+    expect(dbProject(db, shared)).toBeNull();
+    const fork = db.stores.projects.records
+      .map((record) => record.value)
+      .find((p) => p.id !== shared && textIn(db, p.id)?.includes('FROM THE FIRST TAB'));
+    expect(fork?.name).toBe('Modern CV (this tab)');
+    await statusSeen(page, 'was changed in another tab');
+  });
+}
+
+for (const event of ['pagehide', 'visibilitychange']) {
+  test(`${event} during an in-flight save of a stale project forks without a phantom save error`, async ({ page, context }) => {
+    await openApp(page);
+    const shared = dbActiveId(await readDb(page));
+    const second = await context.newPage();
+    await openApp(second);
+    await page.evaluate(() => {
+      window.__writes = [];
+      new BroadcastChannel('latex-cv-editor').addEventListener('message', (e) => window.__writes.push(e.data));
+    });
+    await type(second, 'FROM THE SECOND TAB');
+    await waitForDb(page, (db) => textIn(db, shared)?.includes('FROM THE SECOND TAB'));
+    await expect.poll(() => page.evaluate(() => window.__writes.length)).toBeGreaterThan(0);
+    const write = await holdWrite(page, 'projects');
+    await type(page, 'FROM THE FIRST TAB');
+    await expect(editor(page)).toContainText('FROM THE FIRST TAB');
+    await write.started();
+    await page.evaluate((event) => {
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+        document.dispatchEvent(new Event(event));
+      } else {
+        window.dispatchEvent(new PageTransitionEvent(event));
+      }
+    }, event);
+    // The page-hide fork does not wait for the held save, which conflicts anyway.
+    await waitForDb(page, (db) => {
+      const forks = db.stores.projects.records
+        .map((record) => record.value)
+        .filter((p) => p.id !== shared && textIn(db, p.id)?.includes('FROM THE FIRST TAB'));
+      return forks.length === 1 && textIn(db, shared)?.includes('FROM THE SECOND TAB');
+    });
+    await write.finish();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const db = await readDb(page);
+    expect(textIn(db, shared)).toContain('FROM THE SECOND TAB');
+    expect(textIn(db, shared)).not.toContain('FROM THE FIRST TAB');
+    const fork = db.stores.projects.records
+      .map((record) => record.value)
+      .find((p) => p.id !== shared && textIn(db, p.id)?.includes('FROM THE FIRST TAB'));
+    expect(fork?.name).toBe('Modern CV (this tab)');
+    await expect(status(page)).not.toContainText('Could not save');
+    await statusSeen(page, 'was changed in another tab');
+  });
+}
+
+for (const event of ['pagehide', 'visibilitychange']) {
+  test(`${event} after a save whose completion raced a deletion keeps the project deleted`, async ({ page, context }) => {
+    await openApp(page);
+    const shared = dbActiveId(await readDb(page));
+    // A second project, so the shared one may be deleted at all.
+    await duplicate(page);
+    await projectSelect(page).selectOption(shared);
+    // The switch auto-compiles: wait for it to settle so the active pointer
+    // names the shared project before the second tab opens on it.
+    await expect(status(page)).toContainText(/Compiled .* successfully/);
+    await expect(recompile(page)).toBeEnabled();
+    const second = await context.newPage();
+    await openApp(second);
+    await page.evaluate(() => {
+      window.__writes = [];
+      new BroadcastChannel('latex-cv-editor').addEventListener('message', (e) => window.__writes.push(e.data));
+    });
+    // This tab's save commits, but its completion is held back while the
+    // other tab deletes the project and the broadcast arrives here.
+    const write = await holdWrite(page, 'projects');
+    await type(page, 'DURING THE HELD SAVE');
+    await write.started();
+    await confirmDelete(second, 'project', 'project');
+    await waitForDb(page, (db) => dbProject(db, shared) === null);
+    await expect.poll(() => page.evaluate(() => window.__writes.length)).toBeGreaterThan(0);
+    await write.finish();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await suspendDebounce(page);
+    await type(page, 'AFTER THE HELD SAVE');
+    await expect(editor(page)).toContainText('AFTER THE HELD SAVE');
+    await page.evaluate((event) => {
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+        document.dispatchEvent(new Event(event));
+      } else {
+        window.dispatchEvent(new PageTransitionEvent(event));
+      }
+    }, event);
+    // The completing save must not unmark the deletion, so the edit forks
+    // instead of resurrecting the deleted project under the shared id.
+    await waitForDb(page, (db) => {
+      const forks = db.stores.projects.records
+        .map((record) => record.value)
+        .filter((p) => p.id !== shared && textIn(db, p.id)?.includes('AFTER THE HELD SAVE'));
+      return forks.length === 1 && dbProject(db, shared) === null;
+    });
+    const db = await readDb(page);
+    expect(dbProject(db, shared)).toBeNull();
+    const fork = db.stores.projects.records
+      .map((record) => record.value)
+      .find((p) => p.id !== shared && textIn(db, p.id)?.includes('AFTER THE HELD SAVE'));
+    expect(fork?.name).toBe('Modern CV (this tab)');
+    await statusSeen(page, 'was changed in another tab');
+  });
+}
+
+for (const event of ['pagehide', 'visibilitychange']) {
+  test(`${event} after a save whose completion raced another tab's write keeps that write`, async ({ page, context }) => {
+    await openApp(page);
+    const shared = dbActiveId(await readDb(page));
+    const second = await context.newPage();
+    await openApp(second);
+    await page.evaluate(() => {
+      window.__writes = [];
+      new BroadcastChannel('latex-cv-editor').addEventListener('message', (e) => window.__writes.push(e.data));
+    });
+    // This tab's save commits, but its completion is held back while the
+    // other tab reloads onto that revision and saves its own on top of it.
+    const write = await holdWrite(page, 'projects');
+    await type(page, 'FIRST TAB HELD WRITE');
+    await write.started();
+    await second.reload();
+    await statusSeen(second, 'Loaded project');
+    await expect(status(second)).toContainText(/Compiled .* successfully/);
+    await expect(recompile(second)).toBeEnabled();
+    await type(second, 'SECOND TAB OVERWRITE');
+    await waitForDb(page, (db) => textIn(db, shared)?.includes('SECOND TAB OVERWRITE'));
+    await expect.poll(() => page.evaluate(() => window.__writes.length)).toBeGreaterThan(0);
+    await write.finish();
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await suspendDebounce(page);
+    await type(page, 'FIRST TAB LATER EDIT');
+    await expect(editor(page)).toContainText('FIRST TAB LATER EDIT');
+    await page.evaluate((event) => {
+      if (event === 'visibilitychange') {
+        Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+        document.dispatchEvent(new Event(event));
+      } else {
+        window.dispatchEvent(new PageTransitionEvent(event));
+      }
+    }, event);
+    // The completing save must not unmark the other tab's newer revision, so
+    // the later edit forks instead of overwriting it under the shared id.
+    await waitForDb(page, (db) => {
+      const forks = db.stores.projects.records
+        .map((record) => record.value)
+        .filter((p) => p.id !== shared && textIn(db, p.id)?.includes('FIRST TAB LATER EDIT'));
+      return forks.length === 1
+        && textIn(db, shared)?.includes('SECOND TAB OVERWRITE')
+        && !textIn(db, shared)?.includes('FIRST TAB LATER EDIT');
+    });
+    const db = await readDb(page);
+    expect(textIn(db, shared)).toContain('SECOND TAB OVERWRITE');
+    expect(textIn(db, shared)).not.toContain('FIRST TAB LATER EDIT');
+    const fork = db.stores.projects.records
+      .map((record) => record.value)
+      .find((p) => p.id !== shared && textIn(db, p.id)?.includes('FIRST TAB LATER EDIT'));
+    expect(fork?.name).toBe('Modern CV (this tab)');
+    await statusSeen(page, 'was changed in another tab');
   });
 }
 

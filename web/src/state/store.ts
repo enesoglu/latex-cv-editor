@@ -16,6 +16,7 @@ import {
   onOtherTabWrite,
   saveProject,
   saveProjectNow,
+  seenRevision,
   setActiveProjectId,
   type LatexEngine,
   type ProjectFile,
@@ -30,6 +31,7 @@ import {
 } from '../validation';
 import { exportProjectZip, importProjectZip } from '../zip';
 import { CompileController } from './compile';
+import { StaleProjects } from './tabSync';
 import { FALLBACK_TEMPLATE, fileByteLength, projectFromTemplate, withFile, withFiles, withProject } from './updates';
 
 export type StatusKind = 'neutral' | 'ok' | 'error';
@@ -136,8 +138,8 @@ export class EditorStore {
   private openRequest = 0;
   private documentSelection = 0;
   private mounted = false;
-  /** Dirty projects another tab has written since they were read here. */
-  private stale = new Set<string>();
+  /** Projects another tab has written since this tab last read them. */
+  private stale = new StaleProjects(seenRevision);
   private unlisten: (() => void) | null = null;
   private noticeTimer: number | null = null;
   /** The live notice of an engine switch that is still showing; the autosave's
@@ -247,8 +249,8 @@ export class EditorStore {
 
   init(): Promise<void> {
     this.mounted = true;
-    this.unlisten ??= onOtherTabWrite((id) => {
-      if (this.dirty.has(id)) this.stale.add(id);
+    this.unlisten ??= onOtherTabWrite((id, updatedAt) => {
+      this.stale.noteOtherTabWrite(id, updatedAt);
     });
     // If this init was superseded (disposed) before its turn came, do not
     // run it: a StrictMode remount's init must not race the previous one.
@@ -278,7 +280,11 @@ export class EditorStore {
       let projects = await listProjects();
       if (generation !== this.generation) return;
       for (const project of projects) {
-        if (!this.dirty.has(project.id)) adoptProject(project);
+        if (this.dirty.has(project.id)) continue;
+        adoptProject(project);
+        // The record just read covers every write that marked it stale; one
+        // whose write landed after the read keeps the project marked.
+        this.stale.adopt(project.id, project.updatedAt);
       }
       for (const dirty of this.dirty.values()) {
         projects = this.includeProject(projects, dirty);
@@ -390,10 +396,15 @@ export class EditorStore {
         this.cancelSaveTimer(id);
         try {
           if (!await saveProject(project)) {
+            // A pagehide while this save was in flight may have forked the
+            // project away already; there is nothing left to fork here.
+            if (!this.dirty.has(id)) return;
             await this.flushProject(this.keepAsCopy(id), true);
             return;
           }
-          this.stale.delete(id);
+          // The save covers a marker at or below its own revision; one for a
+          // write that landed after it, or for a deletion, stays marked.
+          this.stale.adopt(id, project.updatedAt);
           if (this.dirty.get(id) === project) this.dirty.delete(id);
           const hadSaveError = this.saveErrors.delete(id);
           const shouldConfirm = !this.dirty.has(id) && this.announceSave.delete(id);
@@ -426,7 +437,7 @@ export class EditorStore {
     const copy = { ...mine, id: createProjectId(), name: t('save.otherTabName', { name: mine.name }) };
     this.cancelSaveTimer(id);
     this.dirty.delete(id);
-    this.stale.delete(id);
+    this.stale.remove(id);
     this.saveErrors.delete(id);
     this.announceSave.delete(id);
     this.dirty.set(copy.id, copy);
@@ -442,6 +453,9 @@ export class EditorStore {
       const theirs = stored.find((p) => p.id === id);
       if (!theirs || !this.mounted || this.dirty.has(id)) return;
       adoptProject(theirs);
+      // The record just read covers a write whose broadcast arrived while
+      // it was being read; one that landed after keeps it marked.
+      this.stale.adopt(id, theirs.updatedAt);
       this.set({ projects: this.includeProject(this.state.projects, theirs) });
     }).catch(() => {});
     return copy.id;
