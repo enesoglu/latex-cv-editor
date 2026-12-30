@@ -15,7 +15,7 @@
     "@codemirror/language": "^6.11.0",
     "@codemirror/legacy-modes": "^6.5.1",
     "@codemirror/state": "^6.5.2",
-    "@codemirror/view": "^6.36.5",
+    "@codemirror/view": "^6.44.5",
     "@fontsource-variable/onest": "^5.3.2",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@lezer/highlight": "^1.2.5",
